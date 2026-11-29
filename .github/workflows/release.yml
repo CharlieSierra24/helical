@@ -1,0 +1,144 @@
+# Builds, checks and publishes a release.
+#
+#   Publish:   push a tag such as v0.12.9 (git tag -a v0.12.9 -m "0.12.9" && git push origin v0.12.9).
+#   Dry run:   Actions > release > Run workflow, enter a version such as 0.12.9. It builds and checks everything and keeps
+#              the files as a downloadable artifact, but publishes nothing.
+#
+# The release is built here, on GitHub's machines, with the newest Go. Before anything is published the installer step runs
+# vulncheck.sh (govulncheck on both programs and on the finished binaries); a finding stops the release.
+# Release notes come from docs/release-notes/<version>.md when that file exists.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build, without the v (for example 0.12.9). Nothing is published.'
+        required: true
+permissions:
+  contents: read
+env:
+  RAW: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Build the browser version for every platform (runs vet and tests)
+        run: |
+          chmod +x ./*.sh
+          V="${RAW#v}"
+          ./build.sh -v "$V"
+      - uses: actions/upload-artifact@v4
+        with: { name: browser, path: dist/*, if-no-files-found: error }
+
+  native-linux:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest,    name: linux-amd64, flags: '',   keep: 'native/dist/*' }
+          - { os: ubuntu-24.04-arm, name: linux-arm64, flags: '-s', keep: 'native/dist/helical-native-linux-*' }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev xvfb
+      - name: Build the native version (the amd64 job also cross-compiles the Windows programs)
+        working-directory: native
+        run: |
+          chmod +x ./*.sh
+          V="${RAW#v}"
+          ./build.sh -v "$V" ${{ matrix.flags }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "native-${{ matrix.name }}", path: "${{ matrix.keep }}", if-no-files-found: error }
+
+  native-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Build the native version for macOS (Apple silicon and Intel)
+        working-directory: native
+        run: |
+          chmod +x ./*.sh
+          V="${RAW#v}"
+          ./build.sh -v "$V" -s
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-macos
+          path: |
+            native/dist/helical-native-darwin-*
+            native/dist/helical-native-macos-*-app.zip
+          if-no-files-found: error
+
+  package:
+    needs: [browser, native-linux, native-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick zip dpkg libgl1-mesa-dev xorg-dev
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          chmod +x ./*.sh packaging/*.sh packaging/*.command
+          (cd native && go mod tidy)
+      - uses: actions/download-artifact@v4
+        with: { name: browser, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'native-*', merge-multiple: true, path: native/dist }
+      - name: Checksums for the programs
+        run: |
+          chmod +x dist/helical-* native/dist/helical-native-* || true
+          (cd dist && sha256sum helical-* > SHA256SUMS)
+          (cd native/dist && sha256sum helical-native-* > SHA256SUMS)
+      - name: Installers (runs the vulnerability check first; a finding stops the release)
+        run: |
+          V="${RAW#v}"
+          ./build-installers.sh -v "$V"
+      - name: Assemble the release files
+        run: |
+          V="${RAW#v}"
+          mkdir release
+          (cd dist && zip -q -j ../release/helical-binaries-$V.zip *)
+          (cd native/dist && zip -q -j ../../release/helical-native-binaries-$V.zip *)
+          for os in windows linux macos; do (cd installers/$os && zip -q -j ../../release/helical-installers-$os-$V.zip *); done
+          (cd release && sha256sum helical-*.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: Build provenance (proves these files were built by this workflow)
+        uses: actions/attest-build-provenance@v2
+        with: { subject-path: 'release/helical-*.zip' }
+      - uses: actions/upload-artifact@v4
+        with: { name: release, path: release/*, if-no-files-found: error }
+
+  publish:
+    if: github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: release, path: release }
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${RAW#v}"
+          notes="docs/release-notes/$V.md"
+          args=(--title "Helical Browser Desktop $V" --verify-tag)
+          if [ -f "$notes" ]; then args+=(--notes-file "$notes"); else args+=(--generate-notes); fi
+          case "$V" in *-*) args+=(--prerelease) ;; esac
+          gh release create "$RAW" release/* "${args[@]}"

@@ -1,0 +1,22 @@
+name: Idea or feature request
+description: Suggest something that would help
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Helical is meant to stay quick, visual and fun, so ideas are weighed against the rules in ROADMAP.md (who is it for, no new settings if a good default will do, built twice, each dependency is a commitment).
+  - type: textarea
+    id: who
+    attributes:
+      label: Who is this for, and what goes wrong without it?
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+    validations: { required: true }
+  - type: textarea
+    id: alt
+    attributes:
+      label: What do you do today instead?

@@ -1,0 +1,23 @@
+# Build output (the release workflow builds these; they belong on the Releases page, not in the repository)
+/dist/
+/installers/
+/native/dist/
+/installer/payload/*.exe
+/installer/payload/*.ico
+*.exe
+
+# Sandbox-only module files used when building without network access
+go.sandbox.mod
+go.sandbox.sum
+
+# Stray test binaries and screenshots
+/helical
+/native/nat
+*.test
+*.out
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

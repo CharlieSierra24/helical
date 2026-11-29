@@ -1,0 +1,61 @@
+# Runs on every push to main and every pull request: vet and tests for both builds, a known-vulnerability check,
+# and a compile check of the native build on macOS (it needs cgo, so it cannot be cross-compiled).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Browser build, vet and tests
+        run: |
+          go vet ./...
+          go test ./...
+      - name: Native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev xvfb
+      - name: Native build, vet and tests
+        working-directory: native
+        run: |
+          go mod tidy
+          go vet ./...
+          xvfb-run -a go test -count=1 ./...
+      - name: Windows compile check (both builds)
+        run: |
+          GOOS=windows CGO_ENABLED=0 go vet ./...
+          cd native && GOOS=windows CGO_ENABLED=0 go vet ./...
+
+  vulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Native build dependencies (cgo headers)
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: Check the source of both builds
+        run: |
+          (cd native && go mod tidy)
+          bash ./vulncheck.sh -q
+
+  native-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - name: Native build, vet and compile
+        working-directory: native
+        run: |
+          go mod tidy
+          go vet ./...
+          go build ./...

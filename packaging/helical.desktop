@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Helical Browser Desktop
+Comment=Browse folders as a 3D helix
+Exec=helical
+Terminal=false
+Categories=Utility;FileTools;

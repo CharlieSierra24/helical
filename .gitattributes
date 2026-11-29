@@ -1,0 +1,7 @@
+# Keep shell scripts and macOS .command files with Unix line endings, even if checked out on Windows.
+*.sh text eol=lf
+*.command text eol=lf
+*.yml text eol=lf
+*.go text eol=lf
+*.png binary
+*.ico binary

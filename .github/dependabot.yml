@@ -1,0 +1,15 @@
+# Weekly checks for newer dependencies and actions. Dependabot only opens pull requests; nothing merges by itself.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: gomod
+    directory: /native
+    schedule: { interval: weekly }
+  - package-ecosystem: gomod
+    directory: /installer
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

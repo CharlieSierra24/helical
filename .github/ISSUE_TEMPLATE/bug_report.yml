@@ -1,0 +1,42 @@
+name: Bug report
+description: Something does not work the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. The more exactly you can say what happened, the faster it can be found. For a security problem, please use the private route in SECURITY.md instead.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Run `helical -version` (browser build) or `helical-native -version`, or look at the file name you downloaded.
+      placeholder: "0.12.9"
+    validations: { required: true }
+  - type: dropdown
+    id: build
+    attributes:
+      label: Which build?
+      options: [Browser build (helical), Native build (helical-native), Not sure]
+    validations: { required: true }
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows 11, Windows 10, macOS (Apple silicon), macOS (Intel), Linux (x64), Linux (ARM), Other]
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open a folder with ...\n2. Press ...\n3. ..."
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots, the browser you use, whether files were on a network drive, and so on. Please leave out private file names.
