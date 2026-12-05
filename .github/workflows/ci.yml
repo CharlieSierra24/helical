@@ -20,7 +20,7 @@ jobs:
           go vet ./...
           go test ./...
       - name: Native build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev xvfb
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev xvfb libasound2-dev
       - name: Native build, vet and tests
         working-directory: native
         run: |
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: stable, cache: false }
       - name: Native build dependencies (cgo headers)
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev libasound2-dev
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - name: Check the source of both builds
