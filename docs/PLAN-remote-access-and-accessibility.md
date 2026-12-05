@@ -275,3 +275,7 @@ Decision: **FTP/FTPS is parked** (not cancelled). If a need appears, sections 4 
 ## 13. Status: accessibility baseline (0.12.3)
 
 Built for the browser: list mirror (listbox with `aria-activedescendant`, a window of about 41 options around the front item), spoken announcements, skip link, landmarks, visible focus, Enter/Space no longer taken from focused buttons, Space/Insert/Ctrl+arrows/Shift+F10/Menu key, Move mode toggle, checksum Copy button, reduced motion, `prefers-contrast` and `forced-colors` styles, 24 px targets, reflow to 320 px with a Details overlay. Native: the keyboard alternatives, Move mode and checksum Copy. Verified with axe-core (no violations) and scripted keyboard walk-throughs. **Not verified:** real screen readers, high-contrast mode on Windows, and whether the colour modes need a second (non-colour) cue on the helix itself. Next in order: the Settings dialog (reduce motion, contrast, UI scale, limits), then SFTP.
+
+## 13. Addendum (30 Nov): versions
+
+Decision: the current build becomes **1.0.0-beta.2** (it was developed as 0.13.0) and 1.0.0 is local files only. Everything in sections 2 to 12 about servers (the storage backend, SFTP, FTPS, connections, passwords, anonymous FTP), plus duplicate detection and reporting, follows in **1.1 and later**, numbered as new features normally are (suggested: 1.1.0 SFTP, 1.2.0 FTPS, 1.3.0 duplicates; see `ROADMAP.md`). 2.0.0 is reserved for a breaking change. This replaces the release table in sections 11 and 12 (which put SFTP in 0.13).

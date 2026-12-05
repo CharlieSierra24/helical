@@ -18,7 +18,7 @@ A step-by-step guide to putting Helical Browser Desktop on GitHub so anyone can 
 | Decision | Default here | Why |
 |---|---|---|
 | Licence | **MIT**, "Copyright (c) 2026 Cameron Stevens" | It is the licence already on your earlier repository. It lets anyone use, change and share the program for free, with no warranty. |
-| Repository name | **`helical`** (`github.com/CharlieSierra24/helical`) | Short, matches the program. If you pick another name, edit the one link in `.github/ISSUE_TEMPLATE/config.yml` and the two `--repo` lines in the release notes. |
+| Repository name | **`helical`** (`github.com/cameronstevenstech-bc/helical`) | Short, matches the program. If you pick another name, edit the one link in `.github/ISSUE_TEMPLATE/config.yml` and the two `--repo` lines in the release notes. |
 | Old repository `TheHelicalBrowser` | Leave it alone for now | It holds the early web prototype. See step 9. |
 | Code signing | **None** | Certificates cost money. The release instead publishes checksums and a build-provenance proof (step 7). Windows and macOS will still warn on first run. |
 
@@ -40,8 +40,8 @@ Use the source zip from this delivery (`helical-source.zip`). It already holds e
 cd helical-source            # the unzipped folder
 git init -b main
 git add .
-git commit -m "Helical Browser Desktop 0.12.9"
-git remote add origin https://github.com/CharlieSierra24/helical.git
+git commit -m "Helical Browser Desktop 1.0.0-rc.1"
+git remote add origin https://github.com/cameronstevenstech-bc/helical.git
 git push -u origin main
 ```
 
@@ -86,37 +86,37 @@ I could not run GitHub Actions from where I built this, so **the workflows are u
 
 1. Open the **Actions** tab. If asked, enable workflows.
 2. The `ci` workflow runs by itself on your first push. Open it. All three jobs (`test`, `vulncheck`, `native-macos`) should go green.
-3. Then choose **release** in the left list, **Run workflow**, enter `0.12.9`, run. This builds everything, runs the vulnerability check and builds the installers, and keeps the result as a downloadable file under **Artifacts** (named `release`). It publishes nothing.
+3. Then choose **release** in the left list, **Run workflow**, enter `1.0.0-rc.1`, run. This builds everything, runs the vulnerability check and builds the installers, and keeps the result as a downloadable file under **Artifacts** (named `release`). It publishes nothing.
 
 If something fails, open the failed step, copy the last 30 or so lines of the log and send them to me; the cause is usually small (a runner label, a missing tool, a Go version).
 
 A **vulnerability finding** is the workflow doing its job. The fix is almost always a newer Go (the workflow already uses the latest) or a dependency update. Do not skip the check to get a release out.
 
-## 6. Publish 0.12.9
+## 6. Publish 1.0.0-rc.1
 
 Only after step 5 is green:
 
 ```bash
-git tag -a v0.12.9 -m "Helical Browser Desktop 0.12.9"
-git push origin v0.12.9
+git tag -a v1.0.0-rc.1 -m "Helical Browser Desktop 1.0.0-rc.1"
+git push origin v1.0.0-rc.1
 ```
 
-The `release` workflow builds everything again, then creates the release **itself**, using `docs/release-notes/0.12.9.md` as the text and attaching:
+The `release` workflow builds everything again, then creates the release **itself**, using `docs/release-notes/1.0.0-rc.1.md` as the text and attaching:
 
-- `helical-installers-windows-0.12.9.zip`, `-linux-`, `-macos-`
-- `helical-binaries-0.12.9.zip` (browser build) and `helical-native-binaries-0.12.9.zip` (native build)
+- `helical-installers-windows-1.0.0-rc.1.zip`, `-linux-`, `-macos-`
+- `helical-binaries-1.0.0-rc.1.zip` (browser build) and `helical-native-binaries-1.0.0-rc.1.zip` (native build)
 - `SHA256SUMS.txt`
 
 **Do not create the release by hand in the web page for the same tag**, or the workflow's own step will fail because it already exists. (If you would rather not use the workflow, the manual route is **Releases → Draft a new release**, choose a new tag, paste the release notes, drag in the zips, and **Publish**. You lose the newest-Go build, the automatic vulnerability check and the provenance proof.)
 
-A tag with a dash, such as `v0.13.0-rc1`, is published as a **pre-release** automatically. Use that for test builds.
+A tag with a dash, such as `v1.0.0-rc.1` or `v1.0.0-rc.1`, is published as a **pre-release** automatically (GitHub labels it Pre-release and keeps it off the "Latest" badge). The plain `v1.0.0` tag is the first stable release. Use dashed tags for every test build.
 
 ## 7. What users can check, and how to tell them
 
 The release notes already carry these steps. In plain terms:
 
 - **Checksums:** `sha256sum -c SHA256SUMS.txt --ignore-missing` (macOS: `shasum -a 256 -c ...`). This proves the file was not damaged on the way.
-- **Provenance:** `gh attestation verify <file> --repo CharlieSierra24/helical`. This proves the file was built by this repository's workflow, from the tagged source. Build-provenance attestations are free for public repositories. ([GitHub: artifact attestations](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds))
+- **Provenance:** `gh attestation verify <file> --repo cameronstevenstech-bc/helical`. This proves the file was built by this repository's workflow, from the tagged source. Build-provenance attestations are free for public repositories. ([GitHub: artifact attestations](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds))
 - **Unsigned warnings:** Windows SmartScreen ("Windows protected your PC": *More info → Run anyway*) and macOS Gatekeeper will warn because the programs are not signed. `packaging/INSTALLING.md` walks through both. Say this plainly on the release page; it is already in the notes.
 
 Neither check replaces a code-signing certificate. They tell people the file is the one you built, which is the honest thing to offer for a free project.
@@ -155,7 +155,7 @@ It holds the early web prototype (`index.html`, `three.min.js`, ...) and one tag
 | `CONTRIBUTING.md`, `SECURITY.md` | How to help; how to report a security problem |
 | `.github/workflows/ci.yml`, `release.yml` | Test on every push; build, check and publish a release on a tag |
 | `.github/ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md`, `dependabot.yml` | Bug and idea forms, pull-request checklist, weekly dependency checks |
-| `docs/release-notes/0.12.9.md` | The text of the first release |
+| `docs/release-notes/1.0.0-rc.1.md` | The text of this release (one file per version) |
 | `build.sh`, `native/build.sh`, `build-installers.sh`, `vulncheck.sh` | The same scripts used locally and by the workflows |
 
 ## Known gaps

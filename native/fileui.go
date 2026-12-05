@@ -415,6 +415,9 @@ func outline(dst *ebiten.Image, x, y, w, h, t float64, c color.Color) {
 
 // opsGeom is the slide-out's position now: it hides to the left, leaving only its tab, and slides out when you
 // hover the tab (or pin it open by clicking the tab). It sits just under the "14 folders · ..." line.
+// hintGap is the height (in unscaled pixels) of the strip under the buttons where a button's description appears.
+const hintGap = 21
+
 func (g *Game) opsGeom() (off, y, full, h, tabW float64, bw [10]float64) {
 	u := g.sc
 	tabW = 18 * u
@@ -429,7 +432,7 @@ func (g *Game) opsGeom() (off, y, full, h, tabW float64, bw [10]float64) {
 		}
 		full += bw[i]
 	}
-	h = 30*u + 2*pad
+	h = 30*u + 2*pad + hintGap*u
 	y = 56*u + 36*u
 	off = -(full - tabW) * (1 - g.opsT)
 	return
@@ -454,6 +457,7 @@ func (g *Game) drawOpsDrawer(dst *ebiten.Image) {
 	u := g.sc
 	off, y, full, h, tabW, bw := g.opsGeom()
 	pad := 6 * u
+	g.opsHint = ""
 	fillRRect(dst, off-12*u, y, full+12*u, h, 10*u, withA(colAccent, 0.4))
 	fillRRect(dst, off-12*u+u, y+u, full+12*u-2*u, h-2*u, 9*u, color.NRGBA{4, 16, 31, 235})
 	// the tab: a chevron that points the way the bar will move
@@ -509,35 +513,38 @@ func (g *Game) drawOpsDrawer(dst *ebiten.Image) {
 		}
 		g.opBtn(dst, x, by, bw[i], bh, k.kind, k.label, k.off, fn)
 		if k.kind == "flatten" && g.opsT > 0.9 && !k.off && g.mx >= x && g.mx <= x+bw[i] && g.my >= by && g.my <= by+bh && g.modal == nil && g.np == nil {
-			g.tip, g.tipX, g.tipY = flatTip(g.flat), g.mx, g.my
+			g.opsHint = flatTip(g.flat)
 		}
 		if g.opsT > 0.9 && !k.off && g.mx >= x && g.mx <= x+bw[i] && g.my >= by && g.my <= by+bh && g.modal == nil && g.np == nil {
 			switch k.kind {
 			case "folder":
-				g.tip, g.tipX, g.tipY = "Create new folder", g.mx, g.my
+				g.opsHint = "Create new folder"
 			case "file":
-				g.tip, g.tipX, g.tipY = "Create new file", g.mx, g.my
+				g.opsHint = "Create new file"
 			case "rename":
-				g.tip, g.tipX, g.tipY = "Rename (F2)", g.mx, g.my
+				g.opsHint = "Rename (F2)"
 			case "cut":
-				g.tip, g.tipX, g.tipY = "Cut: Paste then moves the Select list (or the front item). Hold Shift to Delete (asks first; also the Delete key)", g.mx, g.my
+				g.opsHint = "Cut: Paste then moves the Select list (or the front item). Hold Shift to Delete (asks first; also the Delete key)"
 				if shift {
-					g.tip = "Delete the Select list (or the front item) for good. It asks first."
+					g.opsHint = "Delete the Select list (or the front item) for good. It asks first."
 				}
 			case "copy":
-				g.tip, g.tipX, g.tipY = "Copy (Ctrl+C). Hold Shift to Rename (also F2)", g.mx, g.my
+				g.opsHint = "Copy (Ctrl+C). Hold Shift to Rename (also F2)"
 				if shift {
-					g.tip = "Rename the selected item (also F2)"
+					g.opsHint = "Rename the selected item (also F2)"
 				}
 			case "zip":
-				g.tip, g.tipX, g.tipY = zipTip(g.moving()), g.mx, g.my
+				g.opsHint = zipTip(g.moving())
 			case "move":
-				g.tip, g.tipX, g.tipY = "Move mode: when on, Send to Zip removes the originals once the zip is verified (the same as holding Shift)", g.mx, g.my
+				g.opsHint = "Move mode: when on, Send to Zip removes the originals once the zip is verified (the same as holding Shift)"
 			case "playlist":
-				g.tip, g.tipX, g.tipY = "Playlist: an M3U of the selected music, made here and added to the Select list. Copy it with the music to a player", g.mx, g.my
+				g.opsHint = "Playlist: an M3U of the selected music, made here and added to the Select list. Copy it with the music to a player"
 			}
 		}
 		x += bw[i] + 4*u
+	}
+	if g.opsHint != "" { // what the hovered button does, shown in the strip under the buttons rather than over them
+		drawText(dst, ellipsize(g.opsHint, full-tabW-2*pad-12*u, 11.5*u, false), off+pad, y+pad+bh+13*u, 11.5*u, colMute, false, alignLeft)
 	}
 }
 
@@ -595,13 +602,13 @@ func (g *Game) opBtn(dst *ebiten.Image, x, y, w, h float64, kind, label string, 
 		b.line(cx+6*u, cy-6*u, cx+9*u, cy-7*u, t, c)
 		b.flush(dst)
 		outline(dst, cx+2*u, cy+3*u, 5*u, 4*u, t, c)
-	case "cut": // scissors: two crossing blades and two rings
+	case "cut": // scissors: two rings on the left, two blades crossing towards the right
 		var b batch
-		b.line(cx-5*u, cy-8*u, cx+5*u, cy+3*u, t, c)
-		b.line(cx+5*u, cy-8*u, cx-5*u, cy+3*u, t, c)
+		b.line(cx-3*u, cy-4.2*u, cx+8*u, cy+5.2*u, t, c)
+		b.line(cx-3*u, cy+4.2*u, cx+8*u, cy-5.2*u, t, c)
+		ringLines(&b, cx-6.2*u, cy-5.4*u, 3*u, t, c)
+		ringLines(&b, cx-6.2*u, cy+5.4*u, 3*u, t, c)
 		b.flush(dst)
-		outline(dst, cx-8*u, cy+3*u, 5*u, 5*u, t, c)
-		outline(dst, cx+3*u, cy+3*u, 5*u, 5*u, t, c)
 	case "zip": // a box with a zipper down the middle
 		outline(dst, cx-6*u, cy-8*u, 12*u, 16*u, t, c)
 		for k := 0; k < 4; k++ {
@@ -888,4 +895,16 @@ func (g *Game) finishDelete(m opMsg) {
 	}
 	g.toast(msg)
 	g.toastUntil = time.Now().Add(8 * time.Second)
+}
+
+// ringLines adds a round outline to a batch as a ring of short segments.
+func ringLines(b *batch, cx, cy, r, t float64, c color.Color) {
+	const n = 20
+	px, py := cx+r, cy
+	for i := 1; i <= n; i++ {
+		a := float64(i) * 2 * math.Pi / n
+		x, y := cx+r*math.Cos(a), cy+r*math.Sin(a)
+		b.line(px, py, x, y, t, c)
+		px, py = x, y
+	}
 }

@@ -106,6 +106,15 @@
   const reduceMq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   S.reduceApp = false;
   const reduced = () => reduceMq.matches || S.reduceApp;
+  const rootEl = document.documentElement;
+  // The Settings dialog's saved choices. They only add to what the operating system already asks for.
+  let prefs = { reduceMotion: null, highContrast: false, limit: 0, limitInForce: 20000, limitFixed: false, limits: [5000, 20000, 50000, 100000] };
+  function applyPrefs(p) {
+    prefs = p;
+    S.reduceApp = p.reduceMotion === true;
+    rootEl.classList.toggle('rm', S.reduceApp);
+    rootEl.classList.toggle('hc', !!p.highContrast);
+  }
   // Spoken (screen reader) messages: a polite live region; clearing first makes a repeated message speak again.
   const announceEl = $('announce');
   let announceT = 0;
@@ -208,6 +217,7 @@
     if (hadFocus) (aboutBack && document.contains(aboutBack) ? aboutBack : aboutBtn).focus();
     aboutBack = null;
   }
+  $('setbtn').addEventListener('click', openSettings);
   aboutBtn.addEventListener('click', () => { if (aboutOpen()) hideAbout(); else showAbout(false); });
   $('about-x').addEventListener('click', hideAbout);
   document.addEventListener('mousedown', ev => { if (aboutOpen() && !aboutEl.contains(ev.target) && ev.target !== aboutBtn) hideAbout(); });
@@ -574,7 +584,7 @@
     // Everything fades out before it reaches the banner above or the footer bar below.
     const edgeFade = y => clamp((Math.min(y, g.H - y) - 6) / 46, 0, 1);
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, g.W, g.H); ctx.clip();
-    const strokeSeg = (a, b, fade) => {
+    const strokeSeg = (a, b, fade, capA, capB) => {
       const z = (a.z + b.z) / 2, front = z >= 0, d = (z + g.R) / (2 * g.R);
       const al = (front ? 0.25 + 0.5 * d : 0.12 + 0.35 * d) * 0.75;
       const rgb = front ? '61,155,255' : '35,105,200';
@@ -583,6 +593,12 @@
       for (const [k, f] of [[3.6, 0.09], [2.2, 0.2], [1, 1]]) {
         ctx.strokeStyle = 'rgba(' + rgb + ',' + (al * f) + ')'; ctx.lineWidth = w * k;
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        if (capA || capB) {   // the two true ends of the strand are rounded: a half disc past the end point, so nothing is drawn twice
+          const th = Math.atan2(b.y - a.y, b.x - a.x), r = w * k / 2;
+          ctx.fillStyle = ctx.strokeStyle;
+          if (capA) { ctx.beginPath(); ctx.arc(a.x, a.y, r, th + Math.PI / 2, th + 1.5 * Math.PI); ctx.fill(); }
+          if (capB) { ctx.beginPath(); ctx.arc(b.x, b.y, r, th - Math.PI / 2, th + Math.PI / 2); ctx.fill(); }
+        }
       }
     };
     // nodes, depth sorted
@@ -638,9 +654,9 @@
       S.boxes.push({ i: p.i, z: p.z, x0: x0 - 3, x1: x1 + 3, y0: y0 - 3, y1: y1 + 3 });
     };
     const layers = items.map(p => ({ z: p.z, p }));
-    for (let i = 1; i < pts.length; i++) layers.push({ z: (pts[i - 1].z + pts[i].z) / 2, a: pts[i - 1], b: pts[i] });
+    for (let i = 1; i < pts.length; i++) layers.push({ z: (pts[i - 1].z + pts[i].z) / 2, a: pts[i - 1], b: pts[i], capA: i === 1 && lo === 0, capB: i === pts.length - 1 && hi === n - 1 });
     layers.sort((x, y) => x.z - y.z);
-    for (const L of layers) { if (L.p) drawNode(L.p); else strokeSeg(L.a, L.b, baseFade); }
+    for (const L of layers) { if (L.p) drawNode(L.p); else strokeSeg(L.a, L.b, baseFade, L.capA, L.capB); }
     ctx.restore(); ctx.globalAlpha = 1;
   }
 
@@ -1464,8 +1480,9 @@
   let dlg = null, dlgN = 0;
   function closeDlg() {
     if (!dlg) return;
-    const { back, restore } = dlg; dlg = null; back.remove();
-    for (const el of document.querySelectorAll('#hdr, #main, #ops, #panel, #foot')) el.inert = false;
+    const { back, restore, onClose } = dlg; dlg = null; back.remove();
+    if (onClose) onClose();
+    for (const el of document.querySelectorAll('#hdr, #main, #ops, #panel, #foot, #help, #htab, #htab2')) el.inert = false;
     if (restore && document.contains(restore) && !restore.disabled) restore.focus();
   }
   function askName(o) {
@@ -1522,7 +1539,7 @@
         else if (!ev.shiftKey && i === f.length - 1) { ev.preventDefault(); f[0].focus(); }
       }
     });
-    for (const el of document.querySelectorAll('#hdr, #main, #ops, #panel, #foot')) el.inert = true;
+    for (const el of document.querySelectorAll('#hdr, #main, #ops, #panel, #foot, #help, #htab, #htab2')) el.inert = true;
     document.body.append(back);
     dlg = { back, restore };
     refresh();
@@ -1566,7 +1583,7 @@
         else if (!ev.shiftKey && i === f.length - 1) { ev.preventDefault(); f[0].focus(); }
       }
     });
-    for (const el of document.querySelectorAll('#hdr, #main, #ops, #panel, #foot')) el.inert = true;
+    for (const el of document.querySelectorAll('#hdr, #main, #ops, #panel, #foot, #help, #htab, #htab2')) el.inert = true;
     document.body.append(back);
     dlg = { back, restore };
     no.focus();
@@ -1590,6 +1607,150 @@
       toast('Deleted ' + (n === 1 ? '“' + baseOf([...gone][0]) + '”' : fmtN(n) + ' items') + (res.skipped && res.skipped.length ? ' · ' + res.skipped[0] : ''), 8000);
       announce('Deleted ' + fmtN(n) + (n === 1 ? ' item' : ' items')); updateOps(); kick();
     } });
+  }
+  async function settingsCall(body) {
+    const r = await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    applyPrefs(r); return r;
+  }
+  function openSettings() {
+    closeDlg();
+    const id = 'dlg' + (++dlgN), restore = document.activeElement, err = h('div', { class: 'derr', role: 'alert' });
+    const startLimit = prefs.limitInForce;
+    const osRm = reduceMq.matches;
+    const rm = h('input', { type: 'checkbox', id: id + 'rm' });
+    const hc = h('input', { type: 'checkbox', id: id + 'hc' });
+    const lim = h('select', { id: id + 'lim', 'aria-describedby': id + 'ln' });
+    const rmNote = h('span', { class: 'dnote', id: id + 'rn', text: osRm ? 'Your system already asks for reduced motion, so this stays on.' : 'Stops the spinning and gliding. If your system asks for reduced motion, that is followed anyway.' });
+    rm.setAttribute('aria-describedby', id + 'rn');
+    const limNote = h('span', { class: 'dnote', id: id + 'ln' });
+    const fill = () => {
+      rm.checked = osRm || prefs.reduceMotion === true; rm.disabled = osRm;
+      hc.checked = !!prefs.highContrast;
+      lim.textContent = '';
+      for (const n of prefs.limits) {
+        const o = h('option', { value: String(n), text: fmtN(n) + (n === 20000 ? ' (default)' : '') });
+        if (n === prefs.limitInForce) o.selected = true;
+        lim.append(o);
+      }
+      if (!prefs.limits.includes(prefs.limitInForce)) { const o = h('option', { value: String(prefs.limitInForce), text: fmtN(prefs.limitInForce) + ' (from the command line)' }); o.selected = true; lim.append(o); }
+      lim.disabled = prefs.limitFixed;
+      limNote.textContent = prefs.limitFixed ? 'Set with -max when the program was started, so it is fixed for this run.' : 'The most items one folder listing or Flatten shows. Bigger is slower and uses more memory; the banner tells you when a list was cut short.';
+    };
+    const send = async body => { err.textContent = ''; try { await settingsCall(body); fill(); } catch (e) { err.textContent = e.message; fill(); } };
+    rm.addEventListener('change', () => send({ set: { reduceMotion: rm.checked ? true : null, highContrast: prefs.highContrast, limit: prefs.limit, scale: prefs.scale || 0 } }));
+    hc.addEventListener('change', () => send({ set: { reduceMotion: prefs.reduceMotion, highContrast: hc.checked, limit: prefs.limit, scale: prefs.scale || 0 } }));
+    lim.addEventListener('change', () => send({ set: { reduceMotion: prefs.reduceMotion, highContrast: prefs.highContrast, limit: Number(lim.value) === 20000 ? 0 : Number(lim.value), scale: prefs.scale || 0 } }));
+    const reset = h('button', { type: 'button', text: 'Reset to defaults', onclick: () => send({ reset: true }) });
+    const done = h('button', { type: 'button', class: 'primary', text: 'Done', onclick: closeDlg });
+    const box = h('div', { id: 'dlg', class: 'dset', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': id + 't0' },
+      h('h2', { id: id + 't0', text: 'Settings' }),
+      h('p', { class: 'dnote', text: 'Changes apply straight away and are remembered.' }),
+      h('fieldset', { class: 'dgrp' }, h('legend', { text: 'Accessibility' }),
+        h('label', { class: 'dchk', for: id + 'rm' }, rm, 'Reduce motion'), rmNote,
+        h('label', { class: 'dchk', for: id + 'hc' }, hc, 'High contrast'),
+        h('span', { class: 'dnote', text: 'Brighter text and stronger outlines. If your system asks for more contrast, that is followed anyway.' }),
+        h('p', { class: 'dnote', style: 'margin-left:0', text: 'Size: use your browser’s zoom (Ctrl and + or −). The native build has its own size setting.' })),
+      h('label', { class: 'dlab', for: id + 'lim', text: 'Largest folder listing' }), lim, limNote,
+      err, h('div', { class: 'prow' }, reset, done));
+    box.addEventListener('keydown', ev => {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') { ev.preventDefault(); closeDlg(); return; }
+      if (ev.key === 'Tab') {
+        const f = [...box.querySelectorAll('button, input, select')].filter(x => !x.disabled);
+        const i = f.indexOf(document.activeElement);
+        if (ev.shiftKey && i <= 0) { ev.preventDefault(); f[f.length - 1].focus(); }
+        else if (!ev.shiftKey && i === f.length - 1) { ev.preventDefault(); f[0].focus(); }
+      }
+    });
+    fill();
+    for (const el of document.querySelectorAll('#hdr, #main, #ops, #panel, #foot, #help, #htab, #htab2')) el.inert = true;
+    const back = h('div', { id: 'dlgback' }, box);
+    document.body.append(back);
+    dlg = { back, restore, onClose: () => { if (prefs.limitInForce !== startLimit && S.list) reloadHere(); } };
+    (rm.disabled ? hc : rm).focus();
+  }
+  // ---- the right-click menu: what can be done here, with its keys. Arrow keys, Home/End, Enter or Space to choose,
+  // Esc to close; the same menu opens from the keyboard's Menu key or Shift+F10.
+  let cmenu = null;
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+  const MOD = isMac ? '\u2318' : 'Ctrl+';
+  function closeCtx(refocus) {
+    if (!cmenu) return;
+    const { el, restore, off } = cmenu; cmenu = null; off(); el.remove();
+    if (refocus && restore && restore.focus && document.contains(restore)) restore.focus();
+  }
+  function ctxItems(e) {
+    const many = S.sel.size > 1, one = !!e;
+    const rows = [];
+    if (e) {
+      rows.push({ label: e.dir || e.arc ? 'Open folder' : 'Open', key: 'Enter', act: () => openEntry(e) });
+      rows.push({ label: 'Show in folder', key: '', act: () => reveal(e) });
+      if (!e.dir && !e.arc) rows.push({ label: 'Preview', key: 'P', act: () => { toggleDrawer(); } });
+      rows.push('-');
+      rows.push({ label: S.sel.has(e.path) ? 'Remove from Select list' : 'Add to Select list', key: MOD + 'Space', act: () => toggleAt(selIndex()) });
+    }
+    if (e) {
+      rows.push({ label: 'Select all', key: MOD + 'A', act: selectAll });
+      rows.push('-');
+      rows.push({ label: 'Copy', key: MOD + 'C', act: () => copySel(false) });
+      rows.push({ label: 'Cut', key: MOD + 'X', act: () => copySel(true) });
+    }
+    rows.push({ label: 'Paste', key: MOD + 'V', act: paste, off: !S.clip.length || !S.list || !S.list.path });
+    if (e) {
+      rows.push({ label: 'Rename', key: 'F2', act: renameSel, off: S.flat || many });
+      rows.push({ label: 'Delete', key: 'Delete', act: deleteSel });
+    }
+    rows.push('-');
+    rows.push({ label: 'New folder', key: 'F10', act: newFolder });
+    rows.push({ label: 'New file', key: '', act: newFile });
+    return rows;
+  }
+  function openCtx(x, y, e, viaKey) {
+    closeCtx(false); closeDlg();
+    const restore = document.activeElement;
+    const many = S.sel.size > 1;
+    const head = e ? (S.sel.size && !(S.sel.size === 1 && S.sel.has(e.path)) ? fmtN(S.sel.size) + ' selected' : e.name) : (S.list && S.list.path ? baseOf(S.list.path) || S.list.path : 'This folder');
+    const el = h('div', { id: 'ctx', role: 'menu', 'aria-label': 'Actions for ' + head });
+    el.append(h('div', { class: 'cxh', role: 'presentation', text: head }));
+    const btns = [];
+    for (const r of ctxItems(e)) {
+      if (r === '-') { el.append(h('div', { class: 'cxs', role: 'separator' })); continue; }
+      const b = h('button', { type: 'button', role: 'menuitem', tabindex: '-1', class: 'cxi' },
+        h('span', { class: 'cxl', text: r.label }), h('span', { class: 'cxk', 'aria-hidden': 'true', text: r.key }));
+      if (r.key) b.setAttribute('aria-keyshortcuts', r.key.replace('\u2318', 'Meta+').replace('Ctrl+', 'Control+'));
+      if (r.off) b.setAttribute('aria-disabled', 'true');
+      b.addEventListener('click', ev => { ev.stopPropagation(); if (r.off) return; closeCtx(false); if (restore && restore.focus && restore !== document.body) restore.focus(); r.act(); });
+      b.addEventListener('mousemove', () => { if (document.activeElement !== b) b.focus(); });
+      el.append(b); btns.push(b);
+    }
+    document.body.append(el);
+    const w = el.offsetWidth, hgt = el.offsetHeight;
+    el.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
+    el.style.top = Math.max(4, Math.min(y, innerHeight - hgt - 4)) + 'px';
+    const onDown = ev => { if (!el.contains(ev.target)) closeCtx(false); };
+    const onOut = () => closeCtx(false);
+    const onWheel = ev => { if (!el.contains(ev.target)) closeCtx(false); };
+    document.addEventListener('mousedown', onDown, true);
+    window.addEventListener('blur', onOut); window.addEventListener('resize', onOut);
+    window.addEventListener('wheel', onWheel, { passive: true, capture: true });
+    const off = () => { document.removeEventListener('mousedown', onDown, true); window.removeEventListener('blur', onOut); window.removeEventListener('resize', onOut); window.removeEventListener('wheel', onWheel, { passive: true, capture: true }); };
+    cmenu = { el, restore, off };
+    el.addEventListener('keydown', ev => {
+      ev.stopPropagation();
+      const i = btns.indexOf(document.activeElement), k = ev.key;
+      if (k === 'Escape') { ev.preventDefault(); closeCtx(true); }
+      else if (k === 'Tab') { ev.preventDefault(); closeCtx(true); }
+      else if (k === 'ArrowDown') { ev.preventDefault(); btns[(i + 1) % btns.length].focus(); }
+      else if (k === 'ArrowUp') { ev.preventDefault(); btns[i < 0 ? btns.length - 1 : (i - 1 + btns.length) % btns.length].focus(); }
+      else if (k === 'Home') { ev.preventDefault(); btns[0].focus(); }
+      else if (k === 'End') { ev.preventDefault(); btns[btns.length - 1].focus(); }
+      else if (k === 'ContextMenu' || (k === 'F10' && ev.shiftKey)) { ev.preventDefault(); closeCtx(true); }
+      else if (k.length === 1 && /\S/.test(k) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { // type the first letter of an item
+        const c = k.toLowerCase(), n = btns.length;
+        for (let o = 1; o <= n; o++) { const b = btns[(i + o + n) % n]; if (b.textContent.toLowerCase().startsWith(c)) { b.focus(); break; } }
+      }
+    });
+    if (viaKey) btns[0].focus(); else { el.tabIndex = -1; el.focus(); } // with the mouse, nothing is lit until you move; the arrow keys then start at the top
   }
   function newFolder() {
     if (!S.list || !S.list.path) { toast('Open a folder first'); return; }
@@ -1650,7 +1811,7 @@
     svgIcon(['M3.5 16.5l1-4 9-9 3 3-9 9z', 'M11.5 5.5l3 3', 'M3 18h14']));
   const cutLab = lab('Cut');
   const bCut = h('button', { type: 'button', id: 'opcut', 'aria-label': 'Cut', onclick: ev => (ev.shiftKey ? deleteSel() : cutSel()) },
-    svgIcon(['M6 3.5l8 9', 'M14 3.5l-8 9', 'M4.2 14.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0', 'M12.4 14.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0']), cutLab);
+    svgIcon(['M6.8 7.2L16 15.25', 'M6.8 12.8L16 4.75', 'M2.6 5.5a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0', 'M2.6 14.5a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0']), cutLab);
   const copyLab = lab('Copy');
   const bCopy = h('button', { type: 'button', id: 'opcopy', title: 'Copy (Ctrl+C)', 'aria-label': 'Copy', onclick: ev => (ev.shiftKey ? renameSel() : copySel(false)) },
     svgIcon(['M7.5 7.5h9v9h-9z', 'M4.5 12.5v-9h9']), copyLab);
@@ -1713,9 +1874,56 @@
     if (S.flat) go(S.list.path, { focus: e && e.path, noAnim: true });
     else go(S.list.path, { flat: true });
   }
-  const opsTab = h('button', { type: 'button', class: 'tab', title: 'Click to show or hide: New folder, New file, Rename, Cut, Copy, Paste, to Zip, Playlist, Flatten', 'aria-label': 'File actions', 'aria-expanded': 'false' }, svgIcon(['M7.5 4.5 12.5 10l-5 5.5']));
-  opsTab.addEventListener('click', () => { const on = $('ops').classList.toggle('pin'); opsTab.setAttribute('aria-expanded', on ? 'true' : 'false'); });
+  // ---- help slide-out: tab at the left edge under the File actions tab; F1 toggles; Esc closes
+  const helpEl = $('help');
+  const HMOD = /Mac|iPhone|iPad/.test(navigator.platform || '') ? 'Cmd+' : 'Ctrl+';
+  const HELP = [
+    ['Move', [['Scroll or arrow keys', 'Up / down'], ['Jump to a name', 'type a letter'], ['Up a folder', 'Backspace, Alt+Up'], ['Home folder', '~'], ['Filter', '/']]],
+    ['Open and select', [['Bring forward, then open', 'Click'], ['Add to Select list', 'Shift-click, ' + HMOD + 'Space'], ['Select all', HMOD + 'A'], ['Preview', 'P']]],
+    ['Act', [['Copy, Cut, Paste', HMOD + 'C / X / V'], ['Rename, Delete', 'F2, Delete'], ['New folder', 'F10'], ['Actions menu', 'Right-click, Menu key'], ['File actions bar', 'F9']]],
+    ['Other', [['Settings', ','], ['About', '?'], ['This help', 'F1']]],
+  ];
+  helpEl.append(h('h2', { text: 'Help and shortcuts' }));
+  for (const [title, rows] of HELP) {
+    helpEl.append(h('h3', { text: title }));
+    const dl = h('dl');
+    for (const [a, k] of rows) dl.append(h('div', { class: 'hr' }, h('dt', { text: a }), h('dd', { text: k })));
+    helpEl.append(dl);
+  }
+  helpEl.append(h('div', { class: 'hfoot' }, h('span', { class: 'hver', id: 'hver' }), h('span', { class: 'hsite' }, h('a', { href: 'https://cstevens.ca', target: '_blank', rel: 'noopener noreferrer', text: 'https://cstevens.ca' }))));
+  const chev = () => svgIcon(['M7.5 4.5 12.5 10l-5 5.5']);
+  const htab = h('button', { type: 'button', id: 'htab', class: 'htab', title: 'Help and shortcuts (F1)', 'aria-label': 'Help and shortcuts', 'aria-controls': 'help', 'aria-expanded': 'false' }, chev());
+  const htab2 = h('button', { type: 'button', id: 'htab2', class: 'htab', title: 'Close help (F1)', 'aria-label': 'Close help', 'aria-controls': 'help', hidden: '' }, chev());
+  document.body.append(htab, htab2);
+  function setHelp(on) {
+    helpEl.hidden = !on; htab2.hidden = !on;
+    if (on) $('hver').textContent = caps.version ? 'Version ' + caps.version : '';
+    htab.classList.toggle('ghost', on);
+    htab.setAttribute('aria-expanded', on ? 'true' : 'false');
+    htab.title = on ? 'Close help (F1)' : 'Help and shortcuts (F1)';
+    htab.setAttribute('aria-label', on ? 'Close help' : 'Help and shortcuts');
+  }
+  const helpOpen = () => !helpEl.hidden;
+  const toggleHelp = () => { setHelp(!helpOpen()); return helpOpen(); };
+  htab.addEventListener('click', toggleHelp); htab2.addEventListener('click', () => { setHelp(false); htab.focus(); });
+  let opsTabToggle = null;
+  const opsTab = h('button', { type: 'button', class: 'tab', title: 'Show or hide (F9): New folder, New file, Rename, Cut, Copy, Paste, to Zip, Playlist, Flatten', 'aria-label': 'File actions', 'aria-expanded': 'false' }, svgIcon(['M7.5 4.5 12.5 10l-5 5.5']));
+  const toggleOps = () => { const on = $('ops').classList.toggle('pin'); opsTab.setAttribute('aria-expanded', on ? 'true' : 'false'); return on; };
+  opsTab.addEventListener('click', toggleOps);
+  opsTabToggle = toggleOps;
   $('ops').append(bNew, bNewFile, bRename, bCut, bCopy, bPaste, bZip, bMove, bList, bFlat, opsTab);
+  // A button's description shows in the strip under the buttons, not as a floating tooltip over them.
+  const opHint = h('div', { class: 'ophint', 'aria-hidden': 'true' });
+  $('ops').append(opHint);
+  const stripTitle = el => { const t = el.getAttribute && el.getAttribute('title'); if (t) { el.dataset.t = t; el.removeAttribute('title'); if (el === opHot) opHint.textContent = t; } };
+  let opHot = null;
+  const showHint = el => { opHot = el; opHint.textContent = el ? (el.dataset.t || '') : ''; };
+  for (const el of $('ops').querySelectorAll('button')) stripTitle(el);
+  new MutationObserver(ms => { for (const m of ms) stripTitle(m.target); }).observe($('ops'), { attributes: true, attributeFilter: ['title'], subtree: true });
+  $('ops').addEventListener('mouseover', ev => { const b = ev.target.closest && ev.target.closest('button'); showHint(b); });
+  $('ops').addEventListener('mouseout', ev => { if (!ev.relatedTarget || !$('ops').contains(ev.relatedTarget)) showHint(null); });
+  $('ops').addEventListener('focusin', ev => showHint(ev.target.closest && ev.target.closest('button')));
+  $('ops').addEventListener('focusout', () => showHint(null));
   function updateOps() {
     const here = !!(S.list && S.list.path);
     bNew.disabled = !here || S.flat;
@@ -1844,7 +2052,7 @@
       return;
     }
     const i = hit(px, py);
-    if (i !== S.hover) { S.hover = i; cv.classList.toggle('hot', i >= 0); kick(); }
+    if (i !== S.hover) { S.hover = i; cv.dataset.hover = i; cv.classList.toggle('hot', i >= 0); kick(); }   // data-hover lets the automated tests find items
   });
   cv.addEventListener('pointerup', ev => {
     if (!drag || drag.id !== ev.pointerId) return;
@@ -1854,14 +2062,16 @@
     if (i < 0) return;
     if (ev.ctrlKey || ev.metaKey) toggleAt(i);        // pick and choose
     else if (ev.shiftKey) addAt(i);                    // add to the Select list (does not open)
-    else openEntry(S.view[i]);
+    else if (i === selIndex()) openEntry(S.view[i]);    // a click on the item at the front opens it
+    else setTarget(i);                                  // a click on any other item brings it to the front first
   });
   cv.addEventListener('pointercancel', () => { drag = null; S.dragging = false; });
   cv.addEventListener('pointerleave', () => { if (S.hover !== -1) { S.hover = -1; cv.classList.remove('hot'); kick(); } });
   cv.addEventListener('contextmenu', ev => {
     ev.preventDefault();
     const r = cv.getBoundingClientRect(), i = hit(ev.clientX - r.left, ev.clientY - r.top);
-    if (i >= 0) reveal(S.view[i]);
+    if (i >= 0 && i !== selIndex()) setTarget(i);   // the menu is always about the item at the front, wherever you right-click
+    openCtx(ev.clientX, ev.clientY, i >= 0 ? S.view[i] : curEntry());
   });
   window.addEventListener('mouseup', ev => { if (ev.button === 3) { ev.preventDefault(); goUp(); } });
   window.addEventListener('mousedown', ev => { if (ev.button === 3 || ev.button === 4) ev.preventDefault(); });
@@ -1889,15 +2099,16 @@
       else if (lk === 'v' && !ev.shiftKey) { paste(); ev.preventDefault(); }
       else if (lk === 'a' && !ev.shiftKey) { selectAll(); ev.preventDefault(); }
       else if (lk === 'n' && ev.shiftKey) { newFolder(); ev.preventDefault(); }
+      else if (k === ',') { openSettings(); ev.preventDefault(); }
       else if (k === 'Home') { goHome(); ev.preventDefault(); }   // Ctrl+Home: the home folder (Shift+Home keeps extending the selection)
       else if (k === ' ') { toggleAt(selIndex()); ev.preventDefault(); }
       else if (k === 'ArrowDown') { move(1); ev.preventDefault(); }  // Ctrl+arrows move without selecting; Ctrl+Space picks
       else if (k === 'ArrowUp') { move(-1); ev.preventDefault(); }
       return;
     }
-    if (ev.altKey) { if (k === 'ArrowLeft') { goUp(); ev.preventDefault(); } return; }
+    if (ev.altKey) { if (k === 'ArrowLeft' || k === 'ArrowUp') { goUp(); ev.preventDefault(); } return; }   // Alt+Left or Alt+Up: up a folder
     const n = S.view.length;
-    if (k === 'ContextMenu' || (k === 'F10' && ev.shiftKey)) { const e = curEntry(); if (e) reveal(e); ev.preventDefault(); return; } // the keyboard's right-click
+    if (k === 'ContextMenu' || (k === 'F10' && ev.shiftKey)) { const r = cv.getBoundingClientRect(); openCtx(r.left + r.width * 0.4, r.top + r.height * 0.45, curEntry(), true); ev.preventDefault(); return; } // the keyboard's right-click
     if (ev.shiftKey && ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(k)) {
       const d = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[k], from = selIndex();
       if (d) move(d); else setTarget(k === 'Home' ? 0 : n - 1);
@@ -1916,6 +2127,12 @@
     }
     switch (k) {
       case 'F10': newFolder(); break;
+      case 'F1': { const inHelp = helpEl.contains(document.activeElement); if (!toggleHelp() && inHelp) htab.focus(); } break;
+      case 'F9': if (opsTabToggle) {
+        const inOps = $('ops').contains(document.activeElement);
+        if (opsTabToggle()) { const f = $('ops').querySelector('button:not(.tab)'); if (f) f.focus(); }
+        else if (inOps) $('alist').focus();   // the buttons are about to be hidden: put focus back on the list rather than losing it
+      } break;   // show or hide the File actions slide-out
       case 'F2': renameSel(); break;
       case 'ArrowDown': case 'j': move(1); break;
       case 'ArrowUp': case 'k': move(-1); break;
@@ -1927,8 +2144,9 @@
       case 'Backspace': goUp(); break;
       case '~': goHome(); break;
       case '/': openFilter(); break;
+      case ',': openSettings(); break;
       case '?': if (aboutOpen()) hideAbout(); else showAbout(false); break;
-      case 'Escape': if (panel.classList.contains('over')) { setOver(false); pbtn.focus(); } else if (aboutOpen()) hideAbout(); else if (S.pasting) S.pasting.abort(); else if (clearSel()) break; else if (drawerOpen) closeDrawer(true); else if (S.filter || fbar.classList.contains('open')) closeFilter(); break;
+      case 'Escape': if (helpOpen()) { setHelp(false); htab.focus(); } else if (panel.classList.contains('over')) { setOver(false); pbtn.focus(); } else if (aboutOpen()) hideAbout(); else if (S.pasting) S.pasting.abort(); else if (clearSel()) break; else if (drawerOpen) closeDrawer(true); else if (S.filter || fbar.classList.contains('open')) closeFilter(); break;
       case ' ':
         if (ev.target && ev.target.id === 'alist') toggleAt(selIndex());   // in the list, Space selects
         else if (shown) shown.toggle(); else return;
@@ -2002,5 +2220,6 @@
   window.addEventListener('pagehide', () => report(true));
 
   setMode(S.mode);
+  api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(applyPrefs).catch(() => {});
   go(START, FOCUS ? { focus: FOCUS } : undefined);
 })();

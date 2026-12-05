@@ -29,6 +29,7 @@ type savedState struct {
 	Preview  bool      `json:"preview,omitempty"`  // the document preview was left open
 	NoFollow bool      `json:"noFollow,omitempty"` // play-persist LED switched off
 	Splash   string    `json:"splash,omitempty"`   // the day (YYYY-MM-DD) the welcome card was last shown
+	Prefs    userPrefs `json:"prefs,omitempty"`    // the Settings dialog
 }
 
 // stateStore keeps savedState in a small JSON file in the user's config directory
@@ -62,6 +63,7 @@ func loadState() *stateStore {
 	if st.cur.Window != nil && !st.cur.Window.valid() {
 		st.cur.Window = nil
 	}
+	st.cur.Prefs = st.cur.Prefs.clean()
 	if st.cur.Path != "" && !filepath.IsAbs(st.cur.Path) {
 		st.cur.Path, st.cur.Focus = "", ""
 	}
@@ -72,6 +74,7 @@ func (st *stateStore) snapshot() savedState {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	c := st.cur
+	c.Prefs = c.Prefs.clean() // copies the ReduceMotion pointer too
 	if c.Window != nil {
 		w := *c.Window
 		c.Window = &w
@@ -156,5 +159,16 @@ func (st *stateStore) setNoFollow(v bool) {
 		return
 	}
 	st.cur.NoFollow = v
+	st.save()
+}
+
+func (st *stateStore) setPrefs(p userPrefs) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	p = p.clean()
+	if st.cur.Prefs.equal(p) {
+		return
+	}
+	st.cur.Prefs = p
 	st.save()
 }

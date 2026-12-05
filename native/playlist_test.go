@@ -101,3 +101,85 @@ func TestParseM3U(t *testing.T) {
 		t.Errorf("latin1 %+v", in)
 	}
 }
+
+// Music picked from other folders is written with paths relative to the playlist, so the playlist works where it is
+// made and Check playlist finds nothing missing.
+func TestMakePlaylistRelativePaths(t *testing.T) {
+	r := t.TempDir()
+	writeF(t, filepath.Join(r, "Albums/One/a.mp3"), "x")
+	writeF(t, filepath.Join(r, "Albums/Two/b.flac"), "x")
+	writeF(t, filepath.Join(r, "Lists/here.ogg"), "x")
+	writeF(t, filepath.Join(r, "Lists/Sub/deeper.mp3"), "x")
+	src := []string{
+		filepath.Join(r, "Lists/here.ogg"), filepath.Join(r, "Albums/One/a.mp3"),
+		filepath.Join(r, "Albums/Two/b.flac"), filepath.Join(r, "Lists/Sub/deeper.mp3"),
+	}
+	res, err := makePlaylistNamed(context.Background(), filepath.Join(r, "Lists"), src, "Mix", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := string(mustRead(t, res.Created[0]))
+	for _, want := range []string{"\r\nhere.ogg\r\n", "\r\n../Albums/One/a.mp3\r\n", "\r\n../Albums/Two/b.flac\r\n", "\r\nSub/deeper.mp3\r\n"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("missing %q in %q", want, b)
+		}
+	}
+	if strings.Contains(b, `\`) && !strings.Contains(b, "\r\n") {
+		t.Errorf("backslashes in %q", b)
+	}
+	// it says why, in the result
+	found := false
+	for _, s := range res.Skipped {
+		if strings.Contains(s, "relative") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no notice about relative paths: %+v", res.Skipped)
+	}
+	// and the playlist checker agrees that every track is found where it is written
+	rep, err := checkM3U(res.Created[0])
+	if err != nil || rep.Missing != 0 || !rep.Clean {
+		t.Fatalf("check: %v %+v", err, rep)
+	}
+	// all tracks beside the playlist: bare names and no notice
+	writeF(t, filepath.Join(r, "Lists/c.mp3"), "x")
+	res2, _ := makePlaylistNamed(context.Background(), filepath.Join(r, "Lists"), []string{filepath.Join(r, "Lists/c.mp3"), filepath.Join(r, "Lists/here.ogg")}, "Local", false)
+	if len(res2.Skipped) != 0 || !strings.Contains(string(mustRead(t, res2.Created[0])), "\r\nc.mp3\r\n") {
+		t.Errorf("same-folder playlist changed: %+v", res2.Skipped)
+	}
+}
+
+// The documented follow-up: the playlist and its music copied flat into one folder (a player) is repaired by Fix.
+func TestRelativePlaylistCopiedFlatIsFixable(t *testing.T) {
+	r := t.TempDir()
+	writeF(t, filepath.Join(r, "Albums/One/a.mp3"), "x")
+	writeF(t, filepath.Join(r, "Albums/Two/b.flac"), "x")
+	_ = os.MkdirAll(filepath.Join(r, "Lists"), 0o755)
+	res, err := makePlaylistNamed(context.Background(), filepath.Join(r, "Lists"), []string{filepath.Join(r, "Albums/One/a.mp3"), filepath.Join(r, "Albums/Two/b.flac")}, "Mix", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	player := filepath.Join(t.TempDir(), "Player") // somewhere the written paths do not lead to
+	writeF(t, filepath.Join(player, "a.mp3"), "x")
+	writeF(t, filepath.Join(player, "b.flac"), "x")
+	pl := filepath.Join(player, "Mix.m3u")
+	if err := os.WriteFile(pl, mustRead(t, res.Created[0]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := checkM3U(pl)
+	if err != nil || rep.Clean || !rep.CanFix || rep.Missing != 0 {
+		t.Fatalf("check on the flat copy: %v %+v", err, rep)
+	}
+	fx, err := fixM3U(pl, m3uFixOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(mustRead(t, fx.Created))
+	if !strings.Contains(got, "\r\na.mp3\r\n") || !strings.Contains(got, "\r\nb.flac\r\n") || strings.Contains(got, "..") {
+		t.Errorf("fixed copy %q", got)
+	}
+	if rep2, err := checkM3U(fx.Created); err != nil || !rep2.Clean {
+		t.Errorf("fixed copy still has issues: %v %+v", err, rep2)
+	}
+}

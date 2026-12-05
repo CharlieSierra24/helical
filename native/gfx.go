@@ -238,6 +238,25 @@ func (b *batch) line(x0, y0, x1, y1, w float64, c color.Color) {
 	b.is = append(b.is, base, base+1, base+2, base+1, base+3, base+2)
 }
 
+// halfDisc adds a half disc of radius r centred on (x, y): the half that faces start (an angle) through 180 degrees.
+func (b *batch) halfDisc(x, y, start, r float64, c color.Color) {
+	if r <= 0 || len(b.vs) > 60000 {
+		return
+	}
+	cr, cg, cb, ca := c.RGBA()
+	fr, fg, fb, fa := float32(cr)/65535, float32(cg)/65535, float32(cb)/65535, float32(ca)/65535
+	const n = 12
+	base := uint16(len(b.vs))
+	b.vs = append(b.vs, ebiten.Vertex{DstX: float32(x), DstY: float32(y), SrcX: 1, SrcY: 1, ColorR: fr, ColorG: fg, ColorB: fb, ColorA: fa})
+	for i := 0; i <= n; i++ {
+		a := start + math.Pi*float64(i)/n
+		b.vs = append(b.vs, ebiten.Vertex{DstX: float32(x + r*math.Cos(a)), DstY: float32(y + r*math.Sin(a)), SrcX: 1, SrcY: 1, ColorR: fr, ColorG: fg, ColorB: fb, ColorA: fa})
+	}
+	for i := 0; i < n; i++ {
+		b.is = append(b.is, base, base+1+uint16(i), base+2+uint16(i))
+	}
+}
+
 func (b *batch) flush(dst *ebiten.Image) {
 	if len(b.is) > 0 {
 		dst.DrawTriangles(b.vs, b.is, white, &ebiten.DrawTrianglesOptions{AntiAlias: true})

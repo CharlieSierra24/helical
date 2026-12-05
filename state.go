@@ -30,6 +30,7 @@ type savedState struct {
 	Path   string    `json:"path,omitempty"`   // last folder
 	Focus  string    `json:"focus,omitempty"`  // item that was focused in it
 	Splash string    `json:"splash,omitempty"` // the day (YYYY-MM-DD) the welcome card was last shown
+	Prefs  userPrefs `json:"prefs,omitempty"`  // the Settings dialog
 }
 
 // stateStore keeps savedState in a small JSON file in the user's config directory
@@ -63,6 +64,7 @@ func loadState() *stateStore {
 	if st.cur.Window != nil && !st.cur.Window.valid() {
 		st.cur.Window = nil
 	}
+	st.cur.Prefs = st.cur.Prefs.clean()
 	if st.cur.Path != "" && !filepath.IsAbs(st.cur.Path) {
 		st.cur.Path, st.cur.Focus = "", ""
 	}
@@ -73,6 +75,7 @@ func (st *stateStore) snapshot() savedState {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	c := st.cur
+	c.Prefs = c.Prefs.clean() // copies the ReduceMotion pointer too
 	if c.Window != nil {
 		w := *c.Window
 		c.Window = &w
@@ -140,6 +143,17 @@ func (st *stateStore) setSplash(day string) {
 	st.save()
 }
 
+func (st *stateStore) setPrefs(p userPrefs) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	p = p.clean()
+	if st.cur.Prefs.equal(p) {
+		return
+	}
+	st.cur.Prefs = p
+	st.save()
+}
+
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "method", "POST only")
@@ -193,4 +207,54 @@ func (s *server) handleLast(w http.ResponseWriter, r *http.Request) {
 	}
 	s.state.setLast(p, f)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// prefsView is what /api/settings returns: the stored choices plus what is really in force.
+type prefsView struct {
+	ReduceMotion *bool `json:"reduceMotion"` // null: follow the operating system
+	HighContrast bool  `json:"highContrast"`
+	Limit        int   `json:"limit"`        // the stored choice (0 = default)
+	Scale        int   `json:"scale"`        // stored; the browser build ignores it
+	LimitInForce int   `json:"limitInForce"` // what listings really use
+	LimitFixed   bool  `json:"limitFixed"`   // -max was given on the command line, so it wins
+	Limits       []int `json:"limits"`
+}
+
+func (s *server) prefsView() prefsView {
+	p := s.state.snapshot().Prefs
+	return prefsView{p.ReduceMotion, p.HighContrast, p.Limit, p.Scale, s.limit(), s.cfg.MaxFixed, limitChoices}
+}
+
+// limit is the number of entries a listing may hold: -max on the command line wins, then the
+// Settings choice, then the default.
+func (s *server) limit() int {
+	if s.cfg.MaxFixed {
+		return s.cfg.Max
+	}
+	if l := s.state.snapshot().Prefs.Limit; l > 0 {
+		return l
+	}
+	return defaultLimit
+}
+
+// POST /api/settings  {} reads; {"set":{...}} stores; {"reset":true} restores the defaults.
+func (s *server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Set   *userPrefs `json:"set"`
+		Reset bool       `json:"reset"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Reset {
+		s.state.setPrefs(userPrefs{})
+	} else if req.Set != nil {
+		p := *req.Set
+		if (p.Limit != 0 && !inInts(p.Limit, limitChoices)) || (p.Scale != 0 && !inInts(p.Scale, scaleChoices)) {
+			writeErr(w, http.StatusBadRequest, "bad_setting", "not one of the offered choices")
+			return
+		}
+		s.state.setPrefs(p)
+	}
+	writeJSON(w, http.StatusOK, s.prefsView())
 }

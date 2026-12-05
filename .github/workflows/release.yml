@@ -1,7 +1,7 @@
 # Builds, checks and publishes a release.
 #
-#   Publish:   push a tag such as v0.12.9 (git tag -a v0.12.9 -m "0.12.9" && git push origin v0.12.9).
-#   Dry run:   Actions > release > Run workflow, enter a version such as 0.12.9. It builds and checks everything and keeps
+#   Publish:   push a tag such as v1.0.0-rc.1 (git tag -a v1.0.0-rc.1 -m "1.0.0-rc.1" && git push origin v1.0.0-rc.1).
+#   Dry run:   Actions > release > Run workflow, enter a version such as 1.0.0-rc.1. It builds and checks everything and keeps
 #              the files as a downloadable artifact, but publishes nothing.
 #
 # The release is built here, on GitHub's machines, with the newest Go. Before anything is published the installer step runs
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to build, without the v (for example 0.12.9). Nothing is published.'
+        description: 'Version to build, without the v (for example 1.0.0-rc.1 or 1.0.0). Nothing is published.'
         required: true
 permissions:
   contents: read

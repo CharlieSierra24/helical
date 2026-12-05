@@ -53,6 +53,7 @@ type config struct {
 	Focus     string // item to focus in Start (restored from the last run)
 	State     *stateStore
 	Max       int
+	MaxFixed  bool // -max was given explicitly, so it overrides the Settings choice
 	AllowExec bool
 	Index     *index
 }
@@ -125,6 +126,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/quit", s.handleQuit)
 	mux.HandleFunc("/api/window", s.handleWindow)
 	mux.HandleFunc("/api/last", s.handleLast)
+	mux.HandleFunc("/api/settings", s.handleSettings)
 	mux.HandleFunc("/api/file", s.handleFile)
 	mux.HandleFunc("/api/doc", s.handleDoc)
 	mux.HandleFunc("/api/caps", s.handleCaps)
@@ -322,8 +324,8 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 		}
 		sortEntries(es)
 		resp.Entries, resp.Skipped, resp.Truncated = es, skipped, trunc
-		if len(resp.Entries) > s.cfg.Max {
-			resp.Entries, resp.Truncated = resp.Entries[:s.cfg.Max], true
+		if len(resp.Entries) > s.limit() {
+			resp.Entries, resp.Truncated = resp.Entries[:s.limit()], true
 		}
 		writeJSON(w, http.StatusOK, resp)
 		return
@@ -345,7 +347,7 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 			defer s.prog.Delete(pid)
 			ctx = withProgress(ctx, c)
 		}
-		es, skipped, trunc, ferr := flatList(ctx, p, showHidden, s.cfg.Max)
+		es, skipped, trunc, ferr := flatList(ctx, p, showHidden, s.limit())
 		if ferr != nil {
 			if r.Context().Err() != nil {
 				return
@@ -403,8 +405,8 @@ func (s *server) handleList(w http.ResponseWriter, r *http.Request) {
 		}
 		return a.Name < b.Name
 	})
-	if len(resp.Entries) > s.cfg.Max {
-		resp.Entries = resp.Entries[:s.cfg.Max]
+	if len(resp.Entries) > s.limit() {
+		resp.Entries = resp.Entries[:s.limit()]
 		resp.Truncated = true
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -520,6 +522,12 @@ func main() {
 		noSplash  = flag.Bool("no-splash", false, "do not show the welcome card at the first start of the day")
 	)
 	flag.Parse()
+	maxSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "max" {
+			maxSet = true
+		}
+	})
 	if *showVer {
 		fmt.Printf("%s %s (%s/%s)\n", appName, version, runtime.GOOS, runtime.GOARCH)
 		return
@@ -550,7 +558,7 @@ func main() {
 			start = ""
 		}
 	}
-	s, err := newServer(config{Start: start, Focus: focus, State: st, Max: *maxEnt, AllowExec: *allowExec})
+	s, err := newServer(config{Start: start, Focus: focus, State: st, Max: *maxEnt, MaxFixed: maxSet, AllowExec: *allowExec})
 	if err == nil && !*noSplash && saved.Splash != today() {
 		s.splash.Store(true)
 	}

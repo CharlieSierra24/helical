@@ -12,7 +12,7 @@ go.sandbox.sum
 
 # Stray test binaries and screenshots
 /helical
-/native/nat
+/native/native
 *.test
 *.out
 

@@ -58,15 +58,21 @@ type options struct {
 	splash      bool // show the welcome card at the first start of the day
 	forceSplash bool // (testing) show it now, whatever the day
 	showAbout   bool // (testing) start with the About card open
+	maxFixed    bool // -max was given explicitly, so it overrides the Settings choice
 }
 
 type Game struct {
-	opt options
-	ix  *index
-	st  *stateStore
-	sc  float64 // device scale factor
-	W   int     // screen size in device pixels
-	H   int
+	opt                options
+	ix                 *index
+	st                 *stateStore
+	prefs              userPrefs // the Settings dialog's saved choices (a copy, refreshed when they change)
+	set                *settingsDlg
+	cm                 *ctxMenu // the right-click menu, when open
+	lastCtxX, lastCtxY float64
+	setGear            [4]float64
+	sc                 float64 // device scale factor
+	W                  int     // screen size in device pixels
+	H                  int
 
 	list          *listResp
 	entries, view []entry
@@ -131,6 +137,8 @@ type Game struct {
 	opCh                 chan opMsg
 	np                   *namePrompt // the name dialog (New folder, New file, Rename, Playlist), when open
 	opsT                 float64     // 0 = the file-actions slide-out is hidden, 1 = out
+	opsHint              string      // the hovered File actions button's description, drawn under the buttons
+	help                 bool        // the help slide-out is open
 	opsPin               bool
 	opsLeave             time.Time
 	toastMsg             string
@@ -174,6 +182,7 @@ func newGame(opt options, st *stateStore, start, focus string, maximize bool) *G
 		imgCh: make(chan imgResult, 4), pdfCh: make(chan pdfPageResult, 8), txtCh: make(chan txtResult, 2), msgCh: make(chan string, 4), pvFailed: map[string]bool{},
 		picked: map[string]bool{}, opCh: make(chan opMsg, 2)}
 	g.pv.want = st.snapshot().Preview || opt.preview
+	g.applyPrefs(st.snapshot().Prefs)
 	g.startAbout(opt, st)
 	g.noFollowAud = st.snapshot().NoFollow
 	g.pv.text = opt.previewText
@@ -219,7 +228,7 @@ func (g *Game) navigateOpt(path, focus string, noAnim, flat bool) {
 		g.scanN, g.scanSince = new(atomic.Int64), time.Now()
 		ctx = withProgress(ctx, g.scanN)
 	}
-	seq, hidden, max := g.nav, g.showHidden, g.opt.max
+	seq, hidden, max := g.nav, g.showHidden, g.limit()
 	go func() {
 		r, err := listDirOpt(ctx, path, hidden, max, flat)
 		if ctx.Err() != nil {
@@ -281,7 +290,11 @@ func (g *Game) applyLoad(m loadMsg) {
 	g.panelScroll = 0
 	g.rev++
 	if !m.noAnim {
-		g.entering, g.enterT0, g.fade, g.spin = true, time.Now(), 0, -2.4
+		if g.reduced() {
+			g.entering, g.fade, g.spin = false, 1, 0
+		} else {
+			g.entering, g.enterT0, g.fade, g.spin = true, time.Now(), 0, -2.4
+		}
 	}
 	g.limitMsg = limitNotice(len(g.entries), m.resp.Truncated, m.resp.Flat, m.resp.Skipped)
 	g.startStats(m.resp.Path)
@@ -507,7 +520,7 @@ func (g *Game) Update() error {
 	now := time.Now()
 	dt := math.Min(0.1, now.Sub(g.last).Seconds())
 	g.last = now
-	g.sc = ebiten.DeviceScaleFactor()
+	g.sc = ebiten.DeviceScaleFactor() * g.uiScale()
 	cx, cy := ebiten.CursorPosition()
 	// CursorPosition is already in the same (scaled) units that Layout returns, so it must not be scaled again
 	g.mx, g.my = float64(cx), float64(cy)
@@ -569,7 +582,9 @@ func (g *Game) animate(dt float64, now time.Time) bool {
 	}
 	if !g.dragging {
 		d := g.target - g.scroll
-		if math.Abs(d) > 0.0005 {
+		if g.reduced() {
+			g.scroll = g.target
+		} else if math.Abs(d) > 0.0005 {
 			g.scroll += d * (1 - math.Exp(-dt*14))
 			busy = true
 		} else {
@@ -589,7 +604,7 @@ func (g *Game) animate(dt float64, now time.Time) bool {
 	if g.opsAnimate(dt, now) {
 		busy = true
 	}
-	if g.snapPending || g.toastUntil.After(now) || g.filterFocus || g.np != nil || g.pasting != nil || g.scanFlat || g.about.auto {
+	if g.snapPending || g.toastUntil.After(now) || g.filterFocus || g.np != nil || g.set != nil || g.cm != nil || g.pasting != nil || g.scanFlat || g.about.auto {
 		busy = true
 	}
 	return busy
@@ -629,7 +644,15 @@ func (g *Game) panelRect() (x, y, w, h float64, ok bool) {
 }
 
 func (g *Game) input(now time.Time) {
+	if g.set != nil {
+		g.setInput()
+		return
+	}
 	if g.aboutInput(now) {
+		return
+	}
+	if g.cm != nil {
+		g.ctxInput()
 		return
 	}
 	if g.np != nil {
@@ -649,6 +672,11 @@ func (g *Game) input(now time.Time) {
 				m.fn()
 			}
 		}
+		return
+	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyComma) && !g.filterFocus { // , or Ctrl+, opens Settings
+		g.openSettings()
+		g.set.kb = true // opened from the keyboard: show where the focus is
 		return
 	}
 	ctrl := ebiten.IsKeyPressed(ebiten.KeyControl) || ebiten.IsKeyPressed(ebiten.KeyMeta)
@@ -694,8 +722,10 @@ func (g *Game) input(now time.Time) {
 						g.toggleAt(i) // pick and choose
 					case shift:
 						g.addAt(i) // add to the Select list; does not open
+					case i == g.sel():
+						g.openEntry(&g.view[i]) // a click on the item at the front opens it
 					default:
-						g.openEntry(&g.view[i])
+						g.setTarget(float64(i)) // any other item comes to the front first
 					}
 				}
 			}
@@ -710,8 +740,11 @@ func (g *Game) input(now time.Time) {
 			}
 		}
 		if done {
-		} else if i := g.hit(g.mx, g.my); i >= 0 {
-			g.reveal(&g.view[i])
+		} else if !overPanel && !overDrawer {
+			if i := g.hit(g.mx, g.my); i >= 0 && i != g.sel() {
+				g.setTarget(float64(i)) // the menu is always about the front item
+			}
+			g.openCtx(g.mx, g.my, false)
 		}
 	}
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButton3) {
@@ -776,7 +809,7 @@ func (g *Game) input(now time.Time) {
 		return
 	}
 	if alt {
-		if inpututil.IsKeyJustPressed(ebiten.KeyArrowLeft) {
+		if inpututil.IsKeyJustPressed(ebiten.KeyArrowLeft) || inpututil.IsKeyJustPressed(ebiten.KeyArrowUp) { // Alt+Left or Alt+Up: up a folder
 			g.up()
 		}
 		return
@@ -810,13 +843,18 @@ func (g *Game) input(now time.Time) {
 	}
 	switch {
 	case inpututil.IsKeyJustPressed(ebiten.KeyContextMenu), inpututil.IsKeyJustPressed(ebiten.KeyF10) && shift: // the keyboard's right-click
-		g.reveal(g.cur())
+		g.openCtx(float64(g.W)*0.4, float64(g.H)*0.45, true)
 	case inpututil.IsKeyJustPressed(ebiten.KeyF2):
 		g.startRename()
 	case inpututil.IsKeyJustPressed(ebiten.KeyDelete):
 		g.deleteSel()
 	case inpututil.IsKeyJustPressed(ebiten.KeyF10):
 		g.startNewFolder()
+	case inpututil.IsKeyJustPressed(ebiten.KeyF1):
+		g.toggleHelp()
+	case inpututil.IsKeyJustPressed(ebiten.KeyF9): // show or hide the File actions slide-out
+		g.opsPin = !g.opsPin
+		ebiten.ScheduleFrame()
 	case inpututil.IsKeyJustPressed(ebiten.KeyNumpadAdd): // keypad + selects, keypad - unselects: the Select button, one way each
 		if i := g.sel(); i >= 0 && i < len(g.view) {
 			g.pick(&g.view[i])
@@ -849,7 +887,9 @@ func (g *Game) input(now time.Time) {
 	case inpututil.IsKeyJustPressed(ebiten.KeyBackspace):
 		g.up()
 	case inpututil.IsKeyJustPressed(ebiten.KeyEscape):
-		if g.scanVisible() {
+		if g.help {
+			g.toggleHelp()
+		} else if g.scanVisible() {
 			g.cancelScan()
 		} else if g.pasting != nil {
 			g.pasting()

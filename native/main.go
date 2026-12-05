@@ -29,6 +29,7 @@ func main() {
 		noSplash   = flag.Bool("no-splash", false, "do not show the welcome card at the first start of the day")
 		forceSplsh = flag.Bool("splash", false, "(testing) show the welcome card now, whatever the day")
 		showAbout  = flag.Bool("about", false, "(testing) start with the About card open")
+		showSet    = flag.Bool("settings", false, "(testing) start with the Settings dialog open")
 		mode       = flag.String("mode", "type", "initial colour mode: type, size or age")
 		shot       = flag.String("shot", "", "(testing) save a screenshot to this PNG file and exit")
 		shotFrames = flag.Int("shot-frames", 45, "(testing) frames to wait before the screenshot")
@@ -89,8 +90,17 @@ func main() {
 	ebiten.SetWindowClosingHandled(true)
 	ebiten.SetWindowIcon([]image.Image{makeIcon(64), makeIcon(256)})
 
-	g := newGame(options{max: *maxEnt, allowExec: *allowExec, mode: *mode, shot: *shot, shotFrames: *shotFrames, preview: *prevOpen, previewText: *prevText, savePower: *savePower,
+	maxSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "max" {
+			maxSet = true
+		}
+	})
+	g := newGame(options{maxFixed: maxSet, max: *maxEnt, allowExec: *allowExec, mode: *mode, shot: *shot, shotFrames: *shotFrames, preview: *prevOpen, previewText: *prevText, savePower: *savePower,
 		splash: !*noSplash && *shot == "", forceSplash: *forceSplsh, showAbout: *showAbout}, st, start, focus, maximize)
+	if *showSet {
+		g.openSettings()
+	}
 	if err := ebiten.RunGameWithOptions(g, &ebiten.RunGameOptions{X11ClassName: wmClass, X11InstanceName: wmClass}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

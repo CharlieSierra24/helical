@@ -28,7 +28,7 @@ func (g *Game) addRegion(x, y, w, h float64, fn func()) {
 // btn draws a button and registers its click region.
 func (g *Game) btn(dst *ebiten.Image, x, y, w, h float64, label string, on, primary, disabled bool, fn func()) {
 	u := g.sc
-	hot := !disabled && g.mx >= x && g.mx <= x+w && g.my >= y && g.my <= y+h && g.modal == nil && g.np == nil
+	hot := !disabled && g.mx >= x && g.mx <= x+w && g.my >= y && g.my <= y+h && g.modal == nil && g.np == nil && g.set == nil && g.cm == nil
 	bg := color.NRGBA{255, 255, 255, 20}
 	fg := colFg
 	switch {
@@ -83,12 +83,19 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	}
 	g.drawPVTab(screen)
 	g.drawOpsDrawer(screen)
+	g.drawHelp(screen)
 	g.drawToast(screen)
 	if g.modal != nil {
 		g.drawModal(screen)
 	}
 	if g.np != nil {
 		g.drawNamePrompt(screen)
+	}
+	if g.set != nil {
+		g.drawSettings(screen)
+	}
+	if g.cm != nil {
+		g.drawCtx(screen)
 	}
 	g.drawAbout(screen)
 	g.drawTip(screen)
@@ -136,7 +143,11 @@ func (g *Game) drawHeader(dst *ebiten.Image) {
 	}
 	lb.flush(dst)
 	x += 34 * u
-	x += drawText(dst, appName, x, cy, 15*u, colFg, true, alignLeft) + 18*u
+	if float64(g.W) >= 900*u { // narrow windows (or a big interface size) drop the name so the buttons never overlap
+		x += drawText(dst, appName, x, cy, 15*u, colFg, true, alignLeft) + 18*u
+	} else {
+		x += 6 * u
+	}
 
 	bh := 30 * u
 	by := cy - bh/2
@@ -299,7 +310,8 @@ func (g *Game) drawInfo(dst *ebiten.Image) {
 	cw, _ := measure(credit, 12*u, false)
 	drawText(dst, credit, float64(g.W)-16*u-cw, float64(g.H)-fh/2, 12*u, withA(colMute, 0.8), false, alignLeft)
 	hx := g.drawAboutButton(dst, fh)
-	hint := ellipsize("Scroll or ↑↓ to move · click to open · Shift-click: add to Select list · Ctrl+C/V copy and paste · right-click: show in folder · Backspace: up · ~ home · / filter", math.Max(60*u, float64(g.W)-cw-hx-32*u), 12*u, false)
+	hx = g.drawSettingsButton(dst, fh, hx)
+	hint := ellipsize("Scroll or ↑↓ to move · click: bring to front, click again: open · Shift-click: add to Select list · right-click: actions · Backspace: up · ~ home · / filter", math.Max(60*u, float64(g.W)-cw-hx-32*u), 12*u, false)
 	drawText(dst, hint, hx, float64(g.H)-fh/2, 12*u, withA(colMute, 0.8), false, alignLeft)
 }
 
@@ -552,19 +564,20 @@ func (g *Game) drawHelix(dst *ebiten.Image) {
 	// The coil is cut into short segments that are drawn in depth order together with the icons,
 	// so nearer icons sit on top of it. It is 75% opaque, thick, and glows (three strokes, widest faintest).
 	type layer struct {
-		z    float64
-		item *item
-		a, b proj
+		z          float64
+		item       *item
+		a, b       proj
+		capA, capB bool // the true ends of the strand are rounded
 	}
 	layers := make([]layer, 0, len(items)+len(pts))
 	for i := range items {
 		layers = append(layers, layer{z: items[i].p.z, item: &items[i]})
 	}
 	for i := 1; i < len(pts); i++ {
-		layers = append(layers, layer{z: (pts[i-1].z + pts[i].z) / 2, a: pts[i-1], b: pts[i]})
+		layers = append(layers, layer{z: (pts[i-1].z + pts[i].z) / 2, a: pts[i-1], b: pts[i], capA: i == 1 && lo == 0, capB: i == len(pts)-1 && hi == n-1})
 	}
 	sort.SliceStable(layers, func(x, y int) bool { return layers[x].z < layers[y].z })
-	seg := func(a, b proj) {
+	seg := func(a, b proj, capA, capB bool) {
 		z := (a.z + b.z) / 2
 		d := (z + m.R) / (2 * m.R)
 		al, c := (0.12+0.35*d)*0.75, colBack
@@ -576,6 +589,15 @@ func (g *Game) drawHelix(dst *ebiten.Image) {
 		cur.line(a.x, a.y, b.x, b.y, w*3.6, withA(c, al*0.09))
 		cur.line(a.x, a.y, b.x, b.y, w*2.2, withA(c, al*0.2))
 		cur.line(a.x, a.y, b.x, b.y, w, withA(c, al))
+		th := math.Atan2(b.y-a.y, b.x-a.x)
+		for _, k := range [3]struct{ k, f float64 }{{3.6, 0.09}, {2.2, 0.2}, {1, 1}} {
+			if capA {
+				cur.halfDisc(a.x, a.y, th+math.Pi/2, w*k.k/2, withA(c, al*k.f))
+			}
+			if capB {
+				cur.halfDisc(b.x, b.y, th-math.Pi/2, w*k.k/2, withA(c, al*k.f))
+			}
+		}
 	}
 	drawNode := func(it item) {
 		e := &g.view[it.i]
@@ -644,7 +666,7 @@ func (g *Game) drawHelix(dst *ebiten.Image) {
 		if L.item != nil {
 			drawNode(*L.item)
 		} else {
-			seg(L.a, L.b)
+			seg(L.a, L.b, L.capA, L.capB)
 		}
 	}
 	cur.flush(dst)

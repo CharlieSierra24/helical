@@ -11,7 +11,7 @@ body:
     attributes:
       label: Version
       description: Run `helical -version` (browser build) or `helical-native -version`, or look at the file name you downloaded.
-      placeholder: "0.12.9"
+      placeholder: "1.0.0-rc.1"
     validations: { required: true }
   - type: dropdown
     id: build

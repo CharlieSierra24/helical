@@ -12,6 +12,7 @@ ROOT=$(pwd)
 V=""; KV=0
 while getopts "v:k" o; do case $o in v) V=$OPTARG ;; k) KV=1 ;; *) echo "usage: $0 -v VERSION [-k]" >&2; exit 2 ;; esac; done
 [ -n "$V" ] || { echo "usage: $0 -v VERSION [-k]" >&2; exit 2; }
+DEBV=${V//-/\~}   # Debian sorts 1.0.0~beta.1 before 1.0.0 (a hyphen would make it a later "revision")
 for f in dist/helical-windows-amd64.exe dist/helical-linux-amd64 native/dist/helical-native-linux-amd64 native/dist/helical-native-windows-amd64.exe; do
   [ -f "$f" ] || { echo "missing $f - build the programs first" >&2; exit 1; }
 done
@@ -72,7 +73,7 @@ deb() { # package bin-src bin-name arch name id exec-args wmclass depends recomm
   printf 'Helical Browser Desktop\nCopyright (C) csTechnologies (https://www.cstevens.ca)\n\nFree to use. It comes with no warranty.\n' > "$s/usr/share/doc/$pkg/copyright"
   local kb; kb=$(du -sk "$s" | cut -f1)
   {
-    echo "Package: $pkg"; echo "Version: $V"; echo "Section: utils"; echo "Priority: optional"; echo "Architecture: $arch"
+    echo "Package: $pkg"; echo "Version: $DEBV"; echo "Section: utils"; echo "Priority: optional"; echo "Architecture: $arch"
     echo "Maintainer: Cameron <camerons@live.ca>"; echo "Installed-Size: $kb"
     [ -n "$deps" ] && echo "Depends: $deps"
     [ -n "$rec" ] && echo "Recommends: $rec"
@@ -81,8 +82,8 @@ deb() { # package bin-src bin-name arch name id exec-args wmclass depends recomm
     echo " A quick, visual file browser that draws the current folder as a rotating helix,"
     echo " with a details panel, previews, statistics, checksums and copy/paste."
   } > "$s/DEBIAN/control"
-  dpkg-deb --root-owner-group -Zxz --build "$s" "$OUT/linux/${pkg}_${V}_${arch}.deb" >/dev/null
-  echo "built ${pkg}_${V}_${arch}.deb"
+  dpkg-deb --root-owner-group -Zxz --build "$s" "$OUT/linux/${pkg}_${DEBV}_${arch}.deb" >/dev/null
+  echo "built ${pkg}_${DEBV}_${arch}.deb"
 }
 tarball() { # dirname bin-src bin-name name id exec-args wmclass
   local d=$1 src=$2 bin=$3 name=$4 id=$5 args=$6 wm=$7

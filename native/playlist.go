@@ -20,9 +20,12 @@ var playlistExts = map[string]bool{
 }
 
 // makePlaylist writes an M3U playlist of the music files among sources into the folder dest and returns it in
-// Created. The list uses bare file names, in the order given: the playlist is meant to be copied to a player together
-// with the music, where both end up in the same folder. It never overwrites a file, and it does not touch the music.
-// Folders and files that are not music are left out and reported.
+// Created, in the order given. A track that sits in the playlist's own folder is written as its bare file name (the
+// playlist is meant to be copied to a player together with the music, where both end up in the same folder). A track
+// that is somewhere else is written as a path relative to the playlist ("../Album/song.mp3", "Sub/song.mp3"), so the
+// playlist plays where it is; only when no relative path exists (another drive on Windows) is the full path written.
+// It never overwrites a file, and it does not touch the music. Folders and files that are not music are left out and
+// reported.
 func makePlaylist(ctx context.Context, dest string, sources []string) (*opResult, error) {
 	return makePlaylistNamed(ctx, dest, sources, "", false)
 }
@@ -38,7 +41,9 @@ func makePlaylistNamed(ctx context.Context, dest string, sources []string, chose
 		return nil, errors.New("too many items for one playlist")
 	}
 	res := &opResult{Created: []string{}}
-	var tracks []string
+	type track struct{ entry, title string }
+	var tracks []track
+	elsewhere, fullPaths := 0, 0
 	parents := map[string]bool{}
 	seen, names := map[string]bool{}, map[string]bool{}
 	repeats, notMusic := 0, 0
@@ -51,8 +56,9 @@ func makePlaylistNamed(ctx context.Context, dest string, sources []string, chose
 			continue
 		}
 		seen[src] = true
-		base, isDir := filepath.Base(src), false
+		base, isDir, inArch := filepath.Base(src), false, false
 		if arch, inner, ok := splitVirtual(src); ok && inner != "" {
+			inArch = true
 			base = path.Base(inner)
 			if ix, ierr := archiveIndex(arch); ierr == nil && ix.dirs[inner] != nil {
 				isDir = true
@@ -69,7 +75,23 @@ func makePlaylistNamed(ctx context.Context, dest string, sources []string, chose
 		}
 		names[strings.ToLower(base)] = true
 		parents[filepath.Dir(src)] = true
-		tracks = append(tracks, base)
+		entry := base
+		if !inArch { // a file inside an archive is written bare: copying it out extracts it under the same name
+			here := filepath.Dir(src)
+			if r, e := filepath.EvalSymlinks(here); e == nil {
+				here = r
+			}
+			if here != dir {
+				if rel, e := filepath.Rel(dir, filepath.Join(here, base)); e == nil {
+					entry = filepath.ToSlash(rel)
+				} else {
+					entry = filepath.ToSlash(filepath.Join(here, base))
+					fullPaths++
+				}
+				elsewhere++
+			}
+		}
+		tracks = append(tracks, track{entry, base})
 	}
 	if len(tracks) == 0 {
 		return res, errors.New("none of the selected items is a music file")
@@ -77,9 +99,9 @@ func makePlaylistNamed(ctx context.Context, dest string, sources []string, chose
 	var b strings.Builder
 	b.WriteString("#EXTM3U\r\n")
 	for _, t := range tracks {
-		title := strings.TrimSuffix(t, filepath.Ext(t))
+		title := strings.TrimSuffix(t.title, filepath.Ext(t.title))
 		title = strings.NewReplacer("\r", " ", "\n", " ").Replace(title)
-		b.WriteString("#EXTINF:-1," + title + "\r\n" + strings.NewReplacer("\r", "", "\n", "").Replace(t) + "\r\n")
+		b.WriteString("#EXTINF:-1," + title + "\r\n" + strings.NewReplacer("\r", "", "\n", "").Replace(t.entry) + "\r\n")
 	}
 	stem := "Playlist"
 	if len(parents) == 1 {
@@ -114,8 +136,17 @@ func makePlaylistNamed(ctx context.Context, dest string, sources []string, chose
 	if notMusic > 0 {
 		res.skip("%d selected item%s not music, left out", notMusic, map[bool]string{true: " was", false: "s were"}[notMusic == 1])
 	}
+	if elsewhere > 0 {
+		msg := "%d track%s in other folders, so the playlist uses paths relative to where it is saved and plays here as it is. If you copy it with its music into one folder (to a player, say), run Check playlist, then Fix, on the copy"
+		if fullPaths > 0 {
+			msg += " (%d on another drive, so written as full paths)"
+			res.skip(msg, elsewhere, map[bool]string{true: " is", false: "s are"}[elsewhere == 1], fullPaths)
+		} else {
+			res.skip(msg, elsewhere, map[bool]string{true: " is", false: "s are"}[elsewhere == 1])
+		}
+	}
 	if repeats > 0 {
-		res.skip("%d track name%s repeat%s: copied together into one folder, a player would see \"(copy)\" names that this playlist does not list", repeats, map[bool]string{true: "", false: "s"}[repeats == 1], map[bool]string{true: "s", false: ""}[repeats == 1])
+		res.skip("%d track name%s repeat%s: if copied together into one folder, a player would see \"(copy)\" names that this playlist does not list", repeats, map[bool]string{true: "", false: "s"}[repeats == 1], map[bool]string{true: "s", false: ""}[repeats == 1])
 	}
 	return res, nil
 }

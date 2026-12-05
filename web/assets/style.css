@@ -179,7 +179,7 @@ button.ic { display: inline-flex; align-items: center; justify-content: center; 
 #drawer .txt { flex: 1; margin: 18px; background: #fff; color: #1c2430; padding: 22px 26px; font: 13px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; overflow: auto; min-height: 0; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
 #drawer .dmode[hidden], #drawer .dcopy[hidden] { display: none; }
 
-#ops { position: fixed; left: 0; top: 92px; z-index: 4; display: flex; align-items: center; gap: 4px; padding: 5px 0 5px 6px;
+#ops { position: fixed; left: 0; top: 92px; z-index: 4; display: flex; align-items: flex-start; gap: 4px; padding: 5px 0 30px 6px;
   background: rgba(4,16,31,.92); border: 1px solid var(--line); border-left: 0; border-radius: 0 10px 10px 0;
   transform: translateX(calc(-100% + 20px)); transition: transform .18s ease; }
 #ops.pin { transform: none; }
@@ -188,10 +188,34 @@ button.ic { display: inline-flex; align-items: center; justify-content: center; 
 #ops button { display: flex; align-items: center; gap: 6px; padding: 5px 9px; background: rgba(255,255,255,.05); white-space: nowrap; }
 #ops button.warn { background: #ffd23f; color: #231a00; border-color: #ffd23f; font-weight: 600; }
 #ops button.on { background: var(--accent, #4aa3ff); color: #04121f; }
-#ops button.tab { width: 20px; align-self: stretch; padding: 0; justify-content: center; border: 0; background: none; border-radius: 0 10px 10px 0; }
+#ops .ophint { position: absolute; left: 8px; right: 26px; bottom: 6px; height: 15px; font-size: 12px; line-height: 15px; color: var(--mute); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#ops button.tab { width: 20px; align-self: stretch; margin: -5px 0 -30px; padding: 0; justify-content: center; border: 0; background: none; border-radius: 0 10px 10px 0; }
 #ops button.tab svg { transition: transform .18s ease; }
 #ops.pin button.tab svg { transform: rotate(180deg); }
 #up { flex: none; white-space: nowrap; }
+
+/* ---- help slide-out: a tab under the File actions tab; the panel opens beside it ---- */
+.htab { position: fixed; left: 0; top: 168px; z-index: 6; width: 20px; height: 66px; padding: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(4,16,31,.92); border: 1px solid var(--line); border-left: 0; border-radius: 0 10px 10px 0; }
+.htab svg { transition: transform .18s ease; }
+.htab.ghost { opacity: .5; }                    /* the one left at the edge when the panel is open: same spot, closes it */
+.htab.ghost svg { transform: rotate(180deg); }
+#htab2 { left: 310px; top: 168px; z-index: 4; padding-left: 20px; width: 40px; }   /* tucked under the panel's right edge, travels with it */
+#htab2 svg { transform: rotate(180deg); }
+#htab2[hidden] { display: none; }
+#help { position: fixed; left: 0; top: 168px; width: 330px; max-height: calc(100vh - 168px - 40px); z-index: 5; overflow: auto; padding: 14px 18px 16px 34px; font-size: 13px;
+  background: #0a2147; border: 1px solid var(--accent); border-left: 0; border-radius: 0 10px 10px 0; }
+#help[hidden] { display: none; }
+#help .hfoot { margin: 12px 0 0; display: flex; justify-content: space-between; gap: 12px; font-size: 11.5px; }
+#help .hver { color: var(--mute); opacity: .8; }
+#help .hsite a { color: var(--mute); text-decoration: none; opacity: .8; }
+#help .hsite a:hover, #help .hsite a:focus-visible { color: var(--fg); text-decoration: underline; opacity: 1; }
+#help h2 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
+#help h3 { margin: 12px 0 3px; font-size: 11.5px; font-weight: 500; color: var(--mute); }
+#help dl { margin: 0; }
+#help .hr { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+#help dt { color: var(--fg); } #help dd { margin: 0; color: var(--mute); text-align: right; white-space: nowrap; }
+@media (forced-colors: active) { #help, .htab { border-color: CanvasText; } }
 
 .hashbox { margin: -2px 0 12px; font-size: 12.5px; }
 .hashbox .k { color: var(--mute); margin-bottom: 4px; }
@@ -264,7 +288,7 @@ button.on-toggle, #opmove[aria-pressed="true"] { background: #ffd23f; color: #1a
 .hcopy { margin-left: 8px; padding: 1px 9px; font-size: 12px; }
 @media (prefers-contrast: more) {
   :root { --fg: #fff; --mute: #d6e6ff; --line: rgba(255,255,255,.75); }
-  button { border-color: #fff; background: rgba(255,255,255,.16); }
+  button:not(.primary):not(.danger):not(.on-toggle):not([aria-pressed="true"]):not(.on):not(.active) { border-color: #fff; background: rgba(255,255,255,.16); }
   #foot, #hdr { border-color: #fff; }
 }
 @media (forced-colors: active) {
@@ -335,3 +359,35 @@ button.on-toggle, #opmove[aria-pressed="true"] { background: #ffd23f; color: #1a
 @media (forced-colors: active) { #ops button.danger, #dlg button.danger { border-color: Mark; } }
 #ops button.alt { background: #4fc3f7; color: #04202e; border-color: #4fc3f7; font-weight: 600; }
 @media (forced-colors: active) { #ops button.alt { border-color: Mark; } }
+
+/* ---- Settings dialog, and the in-app switches that add to the system's own ---- */
+#setbtn { pointer-events: auto; flex: none; width: 24px; height: 24px; padding: 0; margin-left: -2px; border-radius: 50%; display: grid; place-items: center; font-size: 14px; line-height: 1; opacity: .55; }
+#setbtn:hover, #setbtn:focus-visible { opacity: 1; border-color: var(--accent); }
+#dlg.dset { max-width: 460px; }
+#dlg .dnote { display: block; color: var(--mute); font-size: 12.5px; margin: 0 0 8px 32px; }
+#dlg.dset > p.dnote { margin-left: 0; }
+#dlg .dlab { display: block; margin-top: 8px; font-size: 13.5px; }
+#dlg .dgrp { margin: 6px 0 12px; padding: 4px 12px 8px; border: 1px solid var(--accent); border-radius: 8px; background: rgba(61,155,255,.07); }
+#dlg .dgrp legend { padding: 0 6px; color: var(--accent); font-size: 12.5px; font-weight: 600; }
+#dlg .dgrp .dchk { margin-top: 6px; }
+#dlg.dset select { margin: 4px 0 4px; min-width: 200px; }
+html.rm #about.show { animation: none; }
+html.rm #about-bar i, html.rm #drawer, html.rm #drawer.open, html.rm #ptab, html.rm #ptab.show { transition: none; }
+html.rm #stats.busy::after { animation: hpulse 1.4s ease-in-out infinite; border-top-color: var(--accent); }
+html.hc { --fg: #fff; --mute: #d6e6ff; --line: rgba(255,255,255,.75); }
+html.hc button:not(.primary):not(.danger):not(.on-toggle):not([aria-pressed="true"]):not(.on):not(.active) { border-color: #fff; background: rgba(255,255,255,.16); }
+html.hc #foot, html.hc #hdr { border-color: #fff; }
+
+/* ---- right-click menu ---- */
+#ctx { position: fixed; z-index: 40; min-width: 230px; max-width: 340px; padding: 6px; background: #0a2147; color: var(--fg); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 14px 44px rgba(0,0,0,.55); font-size: 13.5px; outline: none; }
+#ctx .cxh { padding: 4px 10px 6px; color: var(--mute); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+#ctx .cxs { height: 1px; background: var(--line); margin: 4px 6px; }
+#ctx .cxi { display: flex; width: 100%; justify-content: space-between; gap: 22px; align-items: center; text-align: left; background: transparent; border: 0; border-radius: 6px; padding: 6px 10px; color: var(--fg); cursor: default; }
+#ctx .cxi:hover, #ctx .cxi:focus { background: var(--accent); color: #031225; outline: none; }
+#ctx .cxi:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+#ctx .cxk { color: var(--mute); font-size: 12px; white-space: nowrap; }
+#ctx .cxi:hover .cxk, #ctx .cxi:focus .cxk { color: #031225; }
+#ctx .cxi[aria-disabled="true"] { opacity: .45; }
+#ctx .cxi[aria-disabled="true"]:hover, #ctx .cxi[aria-disabled="true"]:focus { background: transparent; color: var(--fg); }
+#ctx .cxi[aria-disabled="true"]:focus .cxk { color: var(--mute); }
+@media (forced-colors: active) { #ctx { border-color: CanvasText; } #ctx .cxi:hover, #ctx .cxi:focus { background: Highlight; color: HighlightText; } #ctx .cxi:hover .cxk, #ctx .cxi:focus .cxk { color: HighlightText; } }

@@ -2,6 +2,41 @@
 
 All notable changes, newest first. The same list is kept in `ROADMAP.md` under "Done recently". Versions before 0.10.0 were prototypes and are not listed.
 
+## 1.0.0-rc.1 (release candidate)
+
+The feature set is frozen at this point; only fixes follow until 1.0.0. New since beta.7: the two true ends of the helix strand are rounded in both builds.
+
+## 1.0.0-beta.7 (pre-release)
+
+Help panel and tabs: the File actions slide-out no longer hides while help is open (the panel sits just below it); both left-hand tabs are the same size (the full height of the File actions bar, in both builds); the tab that travels with the help panel is level with the panel's top and tucked further under its edge; the version is shown, quietly, at the bottom left of the panel.
+
+Settings: Reduce motion, High contrast and (native) Interface size are grouped under an **Accessibility** heading, which screen readers announce as a group in the browser build. The native build draws its keyboard focus ring only once a key is used (or when Settings is opened from the keyboard), as a browser does.
+
+## 1.0.0-beta.6 (pre-release)
+
+Keyboard focus is no longer lost when F9 hides the File actions bar or F1 hides the help panel while focus is inside them: F9 returns focus to the file list, F1 to the help tab (browser build).
+
+## 1.0.0-beta.5 (pre-release)
+
+Help slide-out refined in both builds: the panel sits flush with the left edge, level with its tab, and is only as tall as its text. The tab that travels with the panel is tucked under its edge, the File actions slide-out steps aside while help is open, and a quiet link to https://cstevens.ca sits at the bottom right. The File actions slide-out is a little taller: hovering (or tabbing to) a button shows what it does in a strip under the buttons instead of a tooltip over them, and Cut has a new scissors icon. The help tab sits just below the slide-out.
+
+## 1.0.0-beta.4 (pre-release)
+
+Help slide-out in both builds: a tab at the left edge under the File actions tab, or F1, opens a short grouped list of the shortcuts. When it is open a ghosted tab stays at the original spot and closes it, so the pointer need not move; the live tab travels with the panel. Esc closes it too.
+
+## 1.0.0-beta.3 (pre-release)
+
+Click an item that is not at the front to bring it forward; click the front item to open it. Right-click opens a menu of actions for the front item with their keys (the Menu key or Shift+F10 too). Alt+↑ goes up a folder. F9 shows or hides the File actions slide-out .
+
+## 1.0.0-beta.2 (pre-release; developed as 0.13.0)
+
+First public build, and a beta of 1.0.0. The 1.x line is local files only; SFTP, FTPS and duplicate detection are planned for 1.1 and later.
+
+Playlists made from music in other folders now use relative paths (`../Album/song.mp3`) so they play where they are made; copy one with its music into a single folder and use Check playlist, then Fix.
+
+
+Settings: a small dialog in both builds (gear next to the ? at the bottom left, or the comma key) with **Reduce motion**, **High contrast**, **Largest folder listing** (5,000 to 100,000) and, in the native build, **Interface size** (100–200%). Changes apply at once, are remembered, and **Reset to defaults** undoes them. In the browser build, use your browser's zoom for size.
+
 ## 0.12.9
 
 The wheel is speed-sensitive in both builds: slow scrolling is gentle (one notch moves one item), fast scrolling speeds up, and a trackpad glide stays proportional. No setting.
